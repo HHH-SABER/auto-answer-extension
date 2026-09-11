@@ -1,12 +1,17 @@
+import { browser } from 'wxt/browser';
 import { getSettings, saveSettings } from '../../core/settings';
 import { bankSize } from '../../core/question-bank';
+import { PROVIDER_PRESETS } from '../../core/providers';
+import type { ProviderId } from '../../core/types';
+
+const PROVIDER_IDS: ProviderId[] = ['qwen', 'deepseek', 'moonshot', 'custom'];
 
 const elements = {
   apiEnabledCheckbox: document.getElementById('api-enabled') as HTMLInputElement,
-  apiTypeSelect: document.getElementById('api-type') as HTMLSelectElement,
+  providerIdSelect: document.getElementById('provider-id') as HTMLSelectElement,
   customApiSection: document.getElementById('custom-api-section') as HTMLElement,
-  customEndpointInput: document.getElementById('custom-endpoint') as HTMLInputElement,
-  customModelInput: document.getElementById('custom-model') as HTMLInputElement,
+  customBaseUrlInput: document.getElementById('custom-base-url') as HTMLInputElement,
+  modelNameInput: document.getElementById('model-name') as HTMLInputElement,
   apiKeyInput: document.getElementById('api-key') as HTMLInputElement,
   enableLocalDbCheckbox: document.getElementById('enable-local-db') as HTMLInputElement,
   visionEnabledCheckbox: document.getElementById('vision-enabled') as HTMLInputElement,
@@ -18,14 +23,14 @@ const elements = {
 async function loadSettings(): Promise<void> {
   const settings = await getSettings();
   elements.apiEnabledCheckbox.checked = settings.useThirdPartyAPI;
-  elements.apiTypeSelect.value = settings.apiType;
-  elements.customEndpointInput.value = settings.customEndpoint;
-  elements.customModelInput.value = settings.customModel;
+  elements.providerIdSelect.value = settings.providerId;
+  elements.customBaseUrlInput.value = settings.baseUrl;
+  elements.modelNameInput.value = settings.modelName;
   elements.apiKeyInput.value = settings.apiKey;
   elements.enableLocalDbCheckbox.checked = settings.enableLocalDB;
   elements.visionEnabledCheckbox.checked = settings.visionEnabled;
   elements.visionModelInput.value = settings.visionModel;
-  elements.customApiSection.style.display = settings.apiType === 'custom' ? 'block' : 'none';
+  elements.customApiSection.style.display = settings.providerId === 'custom' ? 'block' : 'none';
 
   // 顺带展示题库规模
   try {
@@ -36,17 +41,54 @@ async function loadSettings(): Promise<void> {
   }
 }
 
+/**
+ * B1：确保所选供应商域名的访问授权。
+ * dashscope 在 host_permissions 中已授予；其余走 optional_host_permissions 运行时请求。
+ */
+async function ensureProviderOrigin(settings: { providerId: ProviderId; baseUrl: string }): Promise<void> {
+  let originPattern: string | null;
+  if (settings.providerId === 'custom') {
+    if (!settings.baseUrl) return;
+    try {
+      originPattern = new URL(settings.baseUrl).origin + '/*';
+    } catch {
+      throw new Error('自定义 baseURL 格式不正确');
+    }
+  } else {
+    originPattern = PROVIDER_PRESETS[settings.providerId].originPattern;
+  }
+  if (!originPattern) return;
+
+  const granted = await browser.permissions.contains({ origins: [originPattern] });
+  if (granted) return;
+  const ok = await browser.permissions.request({ origins: [originPattern] });
+  if (!ok) {
+    throw new Error(`未授予 ${originPattern} 访问权限，解析将无法连接该供应商`);
+  }
+}
+
 async function save(): Promise<void> {
   const settings = {
     useThirdPartyAPI: elements.apiEnabledCheckbox.checked,
-    apiType: elements.apiTypeSelect.value === 'custom' ? ('custom' as const) : ('qwen' as const),
-    customEndpoint: elements.customEndpointInput.value.trim(),
-    customModel: elements.customModelInput.value.trim(),
+    providerId: (PROVIDER_IDS.includes(elements.providerIdSelect.value as ProviderId)
+      ? elements.providerIdSelect.value
+      : 'qwen') as ProviderId,
+    baseUrl: elements.customBaseUrlInput.value.trim(),
+    modelName: elements.modelNameInput.value.trim(),
     apiKey: elements.apiKeyInput.value.trim(),
     enableLocalDB: elements.enableLocalDbCheckbox.checked,
     visionEnabled: elements.visionEnabledCheckbox.checked,
     visionModel: elements.visionModelInput.value.trim(),
   };
+
+  try {
+    if (settings.useThirdPartyAPI) {
+      await ensureProviderOrigin(settings);
+    }
+  } catch (err) {
+    showStatus(`授权未完成: ${err instanceof Error ? err.message : String(err)}`, false);
+    return;
+  }
 
   await saveSettings(settings);
   showStatus('设置已保存', true);
@@ -71,9 +113,9 @@ function showStatus(message: string, isSuccess: boolean, autoHide = true): void 
 
 document.addEventListener('DOMContentLoaded', () => {
   elements.saveBtn.addEventListener('click', save);
-  elements.apiTypeSelect.addEventListener('change', () => {
+  elements.providerIdSelect.addEventListener('change', () => {
     elements.customApiSection.style.display =
-      elements.apiTypeSelect.value === 'custom' ? 'block' : 'none';
+      elements.providerIdSelect.value === 'custom' ? 'block' : 'none';
   });
   loadSettings();
 });

@@ -14,7 +14,10 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
-    "idb-keyval": "^6.2.1"
+    "@ai-sdk/openai-compatible": "^3.0.47",
+    "ai": "^7.0.97",
+    "idb-keyval": "^6.2.1",
+    "zod": "^4.6.2"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.5",

@@ -10,19 +10,21 @@ export interface AnswerResult {
 
 export type RpcResult<T> = { success: true; result: T } | { success: false; error: string };
 
-export type ApiType = 'qwen' | 'custom';
+/** B1 供应商预设（均走 OpenAI 兼容协议） */
+export type ProviderId = 'qwen' | 'deepseek' | 'moonshot' | 'custom';
 
 export interface Settings {
   useThirdPartyAPI: boolean;
-  apiType: ApiType;
+  providerId: ProviderId;
+  /** 自定义供应商的 OpenAI 兼容 baseURL（providerId=custom 时必填，如 https://api.x.com/v1） */
+  baseUrl: string;
+  /** 文本模型名覆盖（留空使用预设默认） */
+  modelName: string;
   /** 保存在 storage.local（不随浏览器账号云同步） */
   apiKey: string;
-  /** OpenAI 兼容端点（完整 URL，含 /chat/completions） */
-  customEndpoint: string;
-  customModel: string;
   /** 图片题视觉识别开关（题干为图片时截图发给视觉模型） */
   visionEnabled: boolean;
-  /** 视觉模型名称（qwen: qwen-vl-plus；custom: 供应商对应的多模态模型） */
+  /** 视觉模型名覆盖（留空使用预设默认） */
   visionModel: string;
   enableLocalDB: boolean;
   isEnabled: boolean;

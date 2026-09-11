@@ -1,14 +1,16 @@
 import { browser } from 'wxt/browser';
-import type { Settings } from './types';
+import type { Settings, ProviderId } from './types';
+
+const PROVIDER_IDS: ProviderId[] = ['qwen', 'deepseek', 'moonshot', 'custom'];
 
 export const DEFAULT_SETTINGS: Settings = {
   useThirdPartyAPI: true,
-  apiType: 'qwen',
+  providerId: 'qwen',
+  baseUrl: '',
+  modelName: '',
   apiKey: '',
-  customEndpoint: '',
-  customModel: '',
   visionEnabled: true,
-  visionModel: 'qwen-vl-plus',
+  visionModel: '',
   enableLocalDB: true,
   isEnabled: true,
   maxRetries: 3,
@@ -17,33 +19,55 @@ export const DEFAULT_SETTINGS: Settings = {
 /**
  * 读取设置。
  * 注意：API 密钥保存在 storage.local（不随浏览器账号云同步），其余保存在 storage.sync。
+ * 迁移：旧版 apiType/customEndpoint/customModel → providerId/baseUrl/modelName。
  */
 export async function getSettings(): Promise<Settings> {
   const syncData = (await browser.storage.sync.get([
     'useThirdPartyAPI',
-    'apiType',
+    'providerId',
     'enableLocalDB',
     'isEnabled',
     'maxRetries',
-    'customEndpoint',
-    'customModel',
+    'baseUrl',
+    'modelName',
     'visionEnabled',
     'visionModel',
+    // 旧版字段（迁移用）
+    'apiType',
+    'customEndpoint',
+    'customModel',
   ])) as Record<string, unknown>;
 
   const localData = (await browser.storage.local.get(['apiKey'])) as Record<string, unknown>;
 
+  const providerId: ProviderId = PROVIDER_IDS.includes(syncData.providerId as ProviderId)
+    ? (syncData.providerId as ProviderId)
+    : syncData.apiType === 'custom'
+      ? 'custom'
+      : 'qwen';
+
+  const baseUrl =
+    typeof syncData.baseUrl === 'string' && syncData.baseUrl
+      ? syncData.baseUrl
+      : syncData.apiType === 'custom' && typeof syncData.customEndpoint === 'string'
+        ? syncData.customEndpoint
+        : '';
+
+  const modelName =
+    typeof syncData.modelName === 'string' && syncData.modelName
+      ? syncData.modelName
+      : syncData.apiType === 'custom' && typeof syncData.customModel === 'string'
+        ? syncData.customModel
+        : '';
+
   return {
     useThirdPartyAPI: syncData.useThirdPartyAPI !== false,
-    apiType: syncData.apiType === 'custom' ? 'custom' : 'qwen',
+    providerId,
+    baseUrl,
+    modelName,
     apiKey: typeof localData.apiKey === 'string' ? localData.apiKey : '',
-    customEndpoint: typeof syncData.customEndpoint === 'string' ? syncData.customEndpoint : '',
-    customModel: typeof syncData.customModel === 'string' ? syncData.customModel : '',
     visionEnabled: syncData.visionEnabled !== false,
-    visionModel:
-      typeof syncData.visionModel === 'string' && syncData.visionModel
-        ? syncData.visionModel
-        : 'qwen-vl-plus',
+    visionModel: typeof syncData.visionModel === 'string' ? syncData.visionModel : '',
     enableLocalDB: syncData.enableLocalDB !== false,
     isEnabled: syncData.isEnabled !== false,
     maxRetries: typeof syncData.maxRetries === 'number' ? syncData.maxRetries : 3,

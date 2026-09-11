@@ -1,12 +1,87 @@
-import type { Settings } from './types';
+import { generateObject, generateText } from 'ai';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { APICallError } from '@ai-sdk/provider';
+import { z } from 'zod';
+import type { Settings, ProviderId } from './types';
 import { cleanText } from './text';
+import { buildPrompt, buildVisionPrompt } from './prompt';
 import { parseModelOutput } from './answer-parse';
 
 /**
- * LLM 供应商抽象。
- * - qwen: DashScope 原生端点（与旧版一致，qwen-max）
- * - custom: 任意 OpenAI 兼容 /chat/completions 端点
+ * B1：LLM 供应商统一（Vercel AI SDK）。
+ * - 所有供应商走 OpenAI 兼容协议（DashScope 用 compatible-mode），新增供应商 = 预设配置
+ * - 结构化输出优先（generateObject + Zod），失败回退 generateText + 既有解析链
+ * - SDK 内置指数退避重试（maxRetries）
+ * - 视觉链路：消息中携带 image part（dataURL）
  */
+
+export interface ProviderPreset {
+  label: string;
+  baseUrl: string;
+  model: string;
+  visionModel: string;
+  /** 需要授权的域名模式；null = custom（按用户 baseUrl 运行时推导） */
+  originPattern: string | null;
+}
+
+export const PROVIDER_PRESETS: Record<ProviderId, ProviderPreset> = {
+  qwen: {
+    label: '通义千问',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-max',
+    visionModel: 'qwen-vl-plus',
+    originPattern: 'https://dashscope.aliyuncs.com/*',
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    visionModel: 'deepseek-chat',
+    originPattern: 'https://api.deepseek.com/*',
+  },
+  moonshot: {
+    label: 'Moonshot Kimi',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    model: 'moonshot-v1-8k',
+    visionModel: 'moonshot-v1-8k-vision-preview',
+    originPattern: 'https://api.moonshot.cn/*',
+  },
+  custom: {
+    label: '自定义（OpenAI 兼容）',
+    baseUrl: '',
+    model: '',
+    visionModel: '',
+    originPattern: null,
+  },
+};
+
+/** 输出 schema：generateObject 结构化约束，消灭解析失败类 bug */
+export const answerSchema = z.object({
+  answer: z.string().describe('正确选项字母或答案内容'),
+  explanation: z.string().describe('中文解析'),
+});
+
+function createOpenAICompatibleModel(settings: Settings, vision: boolean) {
+  const preset = PROVIDER_PRESETS[settings.providerId];
+  const baseURL = settings.providerId === 'custom' ? settings.baseUrl : preset.baseUrl;
+  const modelId = vision
+    ? settings.visionModel || preset.visionModel
+    : settings.modelName || preset.model;
+  const provider = createOpenAICompatible({
+    name: settings.providerId,
+    baseURL,
+    apiKey: settings.apiKey,
+  });
+  return provider(modelId);
+}
+
+export type ModelFactory = (settings: Settings, vision: boolean) => ReturnType<typeof createOpenAICompatibleModel>;
+
+function sourceLabel(settings: Settings, useVision: boolean): string {
+  const base =
+    settings.providerId === 'custom' ? '第三方API' : PROVIDER_PRESETS[settings.providerId].label;
+  return useVision ? `${base}（视觉）` : base;
+}
 
 export interface ProviderResult {
   answer: string;
@@ -14,191 +89,66 @@ export interface ProviderResult {
   source: string;
 }
 
-const QWEN_ENDPOINT = 'https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation';
-const QWEN_MODEL = 'qwen-max';
-const QWEN_VL_ENDPOINT = 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation';
-const QWEN_VL_MODEL_DEFAULT = 'qwen-vl-plus';
-
-export function buildPrompt(question: string, options: string[]): string {
-  const optionsText =
-    options.length > 0
-      ? '\n选项:\n' + options.map((opt, i) => `${String.fromCharCode(65 + i)}. ${opt}`).join('\n')
-      : '';
-  return [
-    '你是答题助手。请回答下面的题目，并严格按以下 JSON 格式输出，不要输出任何其他内容：',
-    '{"answer":"<正确选项字母或答案内容>","explanation":"<中文解析>"}',
-    `题目: ${question}${optionsText}`,
-  ].join('\n');
-}
-
-/** 视觉模型提示词：以截图内容为准读取题目 */
-export function buildVisionPrompt(question: string, options: string[]): string {
-  const optionsText =
-    options.length > 0
-      ? '\n选项:\n' + options.map((opt, i) => `${String.fromCharCode(65 + i)}. ${opt}`).join('\n')
-      : '';
-  const refText = question.trim() ? `\n题干参考文字（可能不完整，以图片为准）: ${question}` : '';
-  return [
-    '请仔细读取图片中的题目文字（以图片内容为准），然后回答该题目。',
-    '严格按以下 JSON 格式输出，不要输出任何其他内容：',
-    '{"answer":"<正确选项字母或答案内容>","explanation":"<中文解析>"}',
-    `${refText}${optionsText}`,
-  ].join('\n');
-}
-
-const HTTP_ERROR_MESSAGES: Record<number, string> = {
-  400: '请求参数错误，请检查问题格式',
-  401: 'API密钥无效或已过期',
-  404: 'API端点不存在，请检查自定义端点配置',
-  429: 'API请求过于频繁，请稍后再试',
-  500: '服务器内部错误',
-  502: '网关错误',
-  503: '服务不可用',
-  504: '网关超时',
-};
-
-function isRetryableError(err: Error): boolean {
-  return /429|500|502|503|504|Too Many Requests|服务器|网关|超时/.test(err.message || '');
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/** 从 DashScope / OpenAI 兼容响应中提取文本内容（多模态响应的 content 可能为分段数组） */
-function extractContent(data: any, apiType: Settings['apiType']): string {
-  let content: unknown;
-  if (apiType === 'qwen') {
-    content =
-      data?.output?.choices?.[0]?.message?.content ??
-      data?.output?.text ??
-      data?.choices?.[0]?.message?.content ??
-      '';
-  } else {
-    content = data?.choices?.[0]?.message?.content ?? data?.output?.text ?? '';
-  }
-  if (Array.isArray(content)) {
-    // 多模态响应形如 [{type:'text', text:'...'}, ...]
-    return content
-      .map((part) => (typeof part === 'string' ? part : (part?.text ?? '')))
-      .join('');
-  }
-  return typeof content === 'string' ? content : '';
-}
-
-async function fetchOnce(
-  settings: Settings,
-  question: string,
-  options: string[],
-  imageDataUrl?: string,
-): Promise<ProviderResult> {
-  const useVision = !!imageDataUrl;
-  const prompt = useVision ? buildVisionPrompt(question, options) : buildPrompt(question, options);
-
-  let endpoint: string;
-  let body: Record<string, unknown>;
-  let sourceLabel: string;
-
-  if (settings.apiType === 'custom') {
-    if (!settings.customEndpoint) {
-      throw new Error('自定义端点未配置');
-    }
-    endpoint = settings.customEndpoint;
-    const model = settings.customModel || 'gpt-4o-mini';
-    const messages = useVision
-      ? [
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: prompt },
-              { type: 'image_url', image_url: { url: imageDataUrl } },
-            ],
-          },
-        ]
-      : [{ role: 'user', content: prompt }];
-    body = { model, messages, temperature: 0.2 };
-    sourceLabel = '第三方API';
-  } else if (useVision) {
-    endpoint = QWEN_VL_ENDPOINT;
-    body = {
-      model: settings.visionModel || QWEN_VL_MODEL_DEFAULT,
-      input: {
-        messages: [
-          {
-            role: 'user',
-            content: [{ image: imageDataUrl }, { text: prompt }],
-          },
-        ],
-      },
-    };
-    sourceLabel = '通义千问 (Qwen-VL)';
-  } else {
-    endpoint = QWEN_ENDPOINT;
-    body = {
-      model: QWEN_MODEL,
-      input: { messages: [{ role: 'user', content: prompt }] },
-    };
-    sourceLabel = '通义千问 (Qwen)';
-  }
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${settings.apiKey.trim()}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!response.ok) {
-    let detail = '';
-    try {
-      const errText = await response.text();
-      const errJson = JSON.parse(errText);
-      detail = errJson?.message ?? errJson?.error ?? '';
-    } catch {
-      // 忽略解析失败
-    }
-    const base = HTTP_ERROR_MESSAGES[response.status] ?? `API请求失败: ${response.status}`;
-    throw new Error(detail ? `${base} - ${detail}` : base);
-  }
-
-  const data = await response.json();
-  const content = extractContent(data, settings.apiType);
-  if (!content) {
-    throw new Error('API返回内容为空');
-  }
-
-  const parsed = parseModelOutput(String(content));
-  return {
-    answer: cleanText(parsed.answer),
-    explanation: cleanText(parsed.explanation),
-    source: sourceLabel,
-  };
-}
-
-/** 带指数退避重试的请求（仅对 429/5xx/网络类错误重试）；imageDataUrl 存在时走视觉链路 */
+/** 生成答案：结构化输出优先，失败回退自由文本解析（单次） */
 export async function fetchAnswerWithRetry(
   settings: Settings,
   question: string,
   options: string[],
   imageDataUrl?: string,
+  modelFactory: ModelFactory = createOpenAICompatibleModel,
 ): Promise<ProviderResult> {
-  const maxRetries = Math.max(0, Math.min(settings.maxRetries ?? 3, 5));
-  let lastError: Error = new Error('未知错误');
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      return await fetchOnce(settings, question, options, imageDataUrl);
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      if (!isRetryableError(lastError) || attempt === maxRetries) {
-        throw lastError;
-      }
-      const delay = Math.pow(2, attempt) * 1000 + Math.random() * 500;
-      console.warn(`[providers] 请求失败，${Math.round(delay)}ms 后重试 (${attempt + 1}/${maxRetries}):`, lastError.message);
-      await sleep(delay);
-    }
+  if (settings.providerId === 'custom' && !settings.baseUrl.trim()) {
+    throw new Error('自定义端点未配置');
   }
-  throw lastError;
+
+  const useVision = !!imageDataUrl;
+  const prompt = useVision ? buildVisionPrompt(question, options) : buildPrompt(question, options);
+  const messages = [
+    {
+      role: 'user' as const,
+      content: useVision
+        ? [
+            { type: 'text' as const, text: prompt },
+            { type: 'image' as const, image: imageDataUrl! },
+          ]
+        : prompt,
+    },
+  ];
+
+  const model = modelFactory(settings, useVision);
+  const maxRetries = Math.max(0, Math.min(settings.maxRetries ?? 3, 5));
+  const abortSignal = AbortSignal.timeout(90_000);
+
+  // 1) 结构化输出（SDK 内置指数退避重试）
+  try {
+    const { object } = await generateObject({
+      model,
+      schema: answerSchema,
+      messages,
+      maxRetries,
+      abortSignal,
+    });
+    return finish(settings, useVision, object.answer, object.explanation);
+  } catch (objectErr) {
+    // 认证/参数类错误（4xx，除 429）回退也不会成功，直接向上抛
+    if (APICallError.isInstance(objectErr)) {
+      const status = objectErr.statusCode ?? 0;
+      if (status >= 400 && status < 500 && status !== 429) throw objectErr;
+    }
+    const msg = objectErr instanceof Error ? objectErr.message : String(objectErr);
+    console.warn(`[providers] generateObject 失败，回退自由文本解析: ${msg}`);
+  }
+
+  // 2) 回退：自由文本 + 既有解析链（单次，避免叠加延迟）
+  const { text } = await generateText({ model, messages, maxRetries: 0, abortSignal });
+  const parsed = parseModelOutput(text);
+  return finish(settings, useVision, parsed.answer, parsed.explanation);
+}
+
+function finish(settings: Settings, useVision: boolean, answer: string, explanation: string): ProviderResult {
+  return {
+    answer: cleanText(answer),
+    explanation: cleanText(explanation),
+    source: sourceLabel(settings, useVision),
+  };
 }

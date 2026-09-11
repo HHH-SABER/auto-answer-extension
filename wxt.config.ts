@@ -18,6 +18,14 @@ export default defineConfig({
     description: '自动识别题目，提供答案和解析（学习辅助工具）',
     permissions: ['storage', 'activeTab'],
     host_permissions: ['https://dashscope.aliyuncs.com/*'],
+    // B1 供应商预设/自定义端点：运行时按需授权（不扩大安装时权限面）
+    optional_host_permissions: [
+      'https://api.deepseek.com/*',
+      'https://api.moonshot.cn/*',
+      'https://openrouter.ai/*',
+      'http://localhost/*',
+      'http://127.0.0.1/*',
+    ],
     commands: {
       'trigger-recognition': {
         suggested_key: { default: 'Alt+A' },

@@ -42,6 +42,14 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(csp).toContain('https://dashscope.aliyuncs.com');
   });
 
+  it('可选主机权限仅包含已知供应商与本地端点（B1 供应商预设）', () => {
+    const optional: string[] = manifest.optional_host_permissions ?? [];
+    expect(optional).toContain('https://api.deepseek.com/*');
+    expect(optional).toContain('https://api.moonshot.cn/*');
+    expect(optional).not.toContain('<all_urls>');
+    expect(optional.every((p) => p.startsWith('https://') || p.startsWith('http://localhost') || p.startsWith('http://127.0.0.1'))).toBe(true);
+  });
+
   it('快捷键命令已注册（Alt+A 识别 / Alt+S 开关）', () => {
     const commands = manifest.commands ?? {};
     expect(Object.keys(commands).sort()).toEqual(['toggle-enabled', 'trigger-recognition']);

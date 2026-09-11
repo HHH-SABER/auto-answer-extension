@@ -5,6 +5,25 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.6.0] - 2026-09-11
+
+### 阶段三（中）：B1 供应商统一 AI SDK
+
+#### 变更
+- **接入 Vercel AI SDK v7**（`ai` + `@ai-sdk/openai-compatible` + `zod`），所有供应商统一走 OpenAI 兼容协议：
+  - 供应商预设：通义千问（DashScope compatible-mode）/ DeepSeek / Moonshot Kimi / 自定义端点——新增供应商从"写一天代码"降为"一条预设配置"；
+  - **generateObject + Zod 结构化输出**取代正则首道解析，模型输出格式由 schema 约束；失败自动回退 `generateText` + 既有解析链（answer-parse），认证/参数类 4xx（非 429）错误不回退、直接向上抛；
+  - 重试交由 SDK 内置指数退避；请求 90s 超时（AbortSignal）；
+  - 视觉链路改为 AI SDK image part（dataURL 自动转 image_url），qwen/deepseek/moonshot 均可配置视觉模型。
+- **设置迁移**：`apiType/customEndpoint/customModel` → `providerId/baseUrl/modelName`（旧值自动迁移，无感升级）；模型名称对所有供应商通用（留空用预设默认）。
+
+#### 新增
+- **`optional_host_permissions`**：DeepSeek / Moonshot / OpenRouter / 本地端点（localhost）域名不再进安装时权限，选择对应供应商后**保存时运行时请求授权**，拒绝则中断保存并提示——安装时权限面保持最小。
+- options 页：供应商下拉、自定义 baseURL 区块、通用模型名覆盖。
+
+#### 测试
+- providers 测试重写为 **mock fetch 注入真实 AI SDK 管线**（结构化输出成功/视觉请求形态/回退链/401 传播/双重失败），单元测试 112 → **111 个**（旧 HTTP mock 用例合并）。
+
 ## [1.5.0] - 2026-09-11
 
 ### 阶段三（中）：B2 Shadow DOM 侧边面板

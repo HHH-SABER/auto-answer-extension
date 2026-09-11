@@ -16,20 +16,23 @@
         </label>
         <div class="note">使用第三方AI API增强解析能力</div>
 
-        <label for="api-type">API类型</label>
-        <select id="api-type">
-            <option value="qwen">通义千问 (Qwen)</option>
-            <option value="custom">自定义API（OpenAI 兼容）</option>
+        <label for="provider-id">解析供应商</label>
+        <select id="provider-id">
+            <option value="qwen">通义千问（DashScope）</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="moonshot">Moonshot Kimi</option>
+            <option value="custom">自定义（OpenAI 兼容）</option>
         </select>
+        <div class="note">切换供应商后首次保存时会请求对应域名的访问授权</div>
 
         <div id="custom-api-section" style="display:none;">
-            <label for="custom-endpoint">自定义端点</label>
-            <input type="text" id="custom-endpoint" placeholder="https://example.com/v1/chat/completions">
-            <div class="note">完整 URL，需兼容 OpenAI /chat/completions 协议</div>
-
-            <label for="custom-model">模型名称</label>
-            <input type="text" id="custom-model" placeholder="例如 gpt-4o-mini / deepseek-chat">
+            <label for="custom-base-url">自定义 baseURL</label>
+            <input type="text" id="custom-base-url" placeholder="https://example.com/v1">
+            <div class="note">OpenAI 兼容 baseURL（不含 /chat/completions）</div>
         </div>
+
+        <label for="model-name">模型名称</label>
+        <input type="text" id="model-name" placeholder="留空使用预设默认（如 qwen-max / deepseek-chat）">
 
         <label for="api-key">API密钥</label>
         <input type="password" id="api-key" placeholder="请输入您的API密钥">

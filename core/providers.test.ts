@@ -1,172 +1,156 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fetchAnswerWithRetry } from './providers';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { fetchAnswerWithRetry, type ModelFactory } from './providers';
 import type { Settings } from './types';
 
 const baseSettings: Settings = {
   useThirdPartyAPI: true,
-  apiType: 'qwen',
+  providerId: 'qwen',
+  baseUrl: '',
+  modelName: '',
   apiKey: 'sk-test-1234567890',
-  customEndpoint: '',
-  customModel: '',
   visionEnabled: true,
-  visionModel: 'qwen-vl-plus',
+  visionModel: '',
   enableLocalDB: true,
   isEnabled: true,
-  maxRetries: 1,
+  maxRetries: 0, // SDK 内置重试关闭，避免测试等待退避
 };
 
-/** qwen 成功响应体 */
-const qwenOk = (content: string) => ({
-  ok: true,
-  status: 200,
-  json: async () => ({ output: { choices: [{ message: { content } }] } }),
-});
+const OK_JSON = '{"answer":"A","explanation":"HTML 是超文本标记语言"}';
 
-const httpError = (status: number) => ({
-  ok: false,
-  status,
-  text: async () => JSON.stringify({ message: `err-${status}` }),
-});
+/** OpenAI chat.completions 形态的成功响应 */
+function completion(content: string): Response {
+  return new Response(
+    JSON.stringify({
+      id: 'chatcmpl-mock',
+      object: 'chat.completion',
+      created: 1,
+      model: 'mock-model',
+      choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+}
+
+function httpError(status: number): Response {
+  return new Response(JSON.stringify({ error: { message: `err-${status}` } }), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+/** 用注入 fetch 的 mock 模型工厂驱动真实 AI SDK 管线 */
+function mockModelFactory(fetchMock: ReturnType<typeof vi.fn>): ModelFactory {
+  return () =>
+    createOpenAICompatible({
+      name: 'mock',
+      baseURL: 'https://mock.test/v1',
+      apiKey: 'k',
+      fetch: fetchMock as unknown as typeof fetch,
+    })('mock-model');
+}
 
 afterEach(() => {
-  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-describe('fetchAnswerWithRetry', () => {
-  it('qwen 成功：发送 DashScope 原生格式并解析 JSON 答案', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      qwenOk('{"answer":"A","explanation":"HTML 是超文本标记语言"}'),
+describe('fetchAnswerWithRetry（AI SDK 管线）', () => {
+  it('qwen 成功：generateObject 结构化输出解析答案', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion(OK_JSON));
+    const result = await fetchAnswerWithRetry(
+      baseSettings,
+      '什么是HTML的全称？',
+      [],
+      undefined,
+      mockModelFactory(fetchMock),
     );
-    vi.stubGlobal('fetch', fetchMock);
-
-    const result = await fetchAnswerWithRetry(baseSettings, '什么是HTML的全称？', []);
 
     expect(result.answer).toBe('A');
-    expect(result.source).toBe('通义千问 (Qwen)');
+    expect(result.explanation).toBe('HTML 是超文本标记语言');
+    expect(result.source).toBe('通义千问');
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toContain('dashscope.aliyuncs.com');
-    const body = JSON.parse(init.body);
-    expect(body.model).toBe('qwen-max');
-    expect(body.input.messages[0].content).toContain('什么是HTML的全称？');
+    expect(String(url)).toContain('/chat/completions');
+    const body = JSON.parse(String(init?.body));
+    expect(body.messages[0].content).toContain('什么是HTML的全称？');
   });
 
-  it('custom 供应商：发送 OpenAI 兼容格式到自定义端点', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        choices: [{ message: { content: '{"answer":"B","explanation":"ok"}' } }],
-      }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
+  it('视觉链路：消息携带 image part，source 标注（视觉）', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion(OK_JSON));
+    const result = await fetchAnswerWithRetry(
+      baseSettings,
+      '',
+      [],
+      'data:image/jpeg;base64,XXX',
+      mockModelFactory(fetchMock),
+    );
 
-    const settings: Settings = {
-      ...baseSettings,
-      apiType: 'custom',
-      customEndpoint: 'https://example.com/v1/chat/completions',
-      customModel: 'deepseek-chat',
-    };
-    const result = await fetchAnswerWithRetry(settings, '题目', ['选项一', '选项二']);
-
-    expect(result.source).toBe('第三方API');
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://example.com/v1/chat/completions');
-    const body = JSON.parse(init.body);
-    expect(body.model).toBe('deepseek-chat');
-    expect(body.messages[0].content).toContain('A. 选项一');
-    expect(body.messages[0].content).toContain('B. 选项二');
+    expect(result.source).toBe('通义千问（视觉）');
+    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    expect(JSON.stringify(body)).toContain('data:image/jpeg;base64,XXX');
   });
 
-  it('401 不重试，直接抛出友好错误', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(httpError(401));
-    vi.stubGlobal('fetch', fetchMock);
-
+  it('custom 供应商：baseURL 未配置时抛错', async () => {
+    const fetchMock = vi.fn();
     await expect(
-      fetchAnswerWithRetry(baseSettings, '题目', []),
-    ).rejects.toThrow('API密钥无效或已过期');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+      fetchAnswerWithRetry(
+        { ...baseSettings, providerId: 'custom', baseUrl: '' },
+        '题目',
+        [],
+        undefined,
+        mockModelFactory(fetchMock),
+      ),
+    ).rejects.toThrow('自定义端点未配置');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('429 先失败后成功：指数退避重试生效', async () => {
+  it('generateObject 失败 → 回退 generateText + 自由文本解析链', async () => {
+    // 第一次响应非 JSON（generateObject 抛错），第二次为可解析的"答案：/解析："自由文本
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(httpError(429))
-      .mockResolvedValueOnce(qwenOk('{"answer":"C","explanation":"ok"}'));
-    vi.stubGlobal('fetch', fetchMock);
+      .mockResolvedValueOnce(completion('抱歉，我无法按格式回答'))
+      .mockResolvedValueOnce(completion('答案：B. 层叠样式表\n解析：CSS 用于描述网页呈现。'));
+    const result = await fetchAnswerWithRetry(
+      baseSettings,
+      'CSS的主要功能',
+      [],
+      undefined,
+      mockModelFactory(fetchMock),
+    );
 
-    const result = await fetchAnswerWithRetry(baseSettings, '题目', []);
-    expect(result.answer).toBe('C');
+    expect(result.answer).toBe('B. 层叠样式表');
     expect(fetchMock).toHaveBeenCalledTimes(2);
-  }, 10000);
+  });
 
-  it('429 持续失败：重试耗尽后抛错', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(httpError(429));
-    vi.stubGlobal('fetch', fetchMock);
-
+  it('401 错误向上传播（SDK 重试已关闭）', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(httpError(401));
     await expect(
-      fetchAnswerWithRetry(baseSettings, '题目', []),
+      fetchAnswerWithRetry(
+        { ...baseSettings, maxRetries: 0 },
+        '题目',
+        [],
+        undefined,
+        mockModelFactory(fetchMock),
+      ),
     ).rejects.toThrow();
-    // 1 次初始 + maxRetries(1) 次重试 = 2
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  }, 10000);
-
-  it('qwen 视觉链路：截图发 multimodal 端点，解析分段 content 数组', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        output: {
-          choices: [
-            { message: { content: [{ type: 'text', text: '{"answer":"B","explanation":"图中题目答案"}' }] } },
-          ],
-        },
-      }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const settings: Settings = { ...baseSettings, visionModel: 'qwen-vl-plus' };
-    const result = await fetchAnswerWithRetry(settings, '', [], 'data:image/jpeg;base64,XXX');
-
-    expect(result.answer).toBe('B');
-    expect(result.source).toBe('通义千问 (Qwen-VL)');
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toContain('multimodal-generation');
-    const body = JSON.parse(init.body);
-    expect(body.model).toBe('qwen-vl-plus');
-    expect(body.input.messages[0].content[0].image).toBe('data:image/jpeg;base64,XXX');
-    expect(body.input.messages[0].content[1].text).toContain('JSON');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('custom 视觉链路：OpenAI image_url 格式', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        choices: [{ message: { content: '{"answer":"A","explanation":"ok"}' } }],
-      }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const settings: Settings = {
-      ...baseSettings,
-      apiType: 'custom',
-      customEndpoint: 'https://example.com/v1/chat/completions',
-      customModel: 'gpt-4o-mini',
-    };
-    await fetchAnswerWithRetry(settings, '', [], 'data:image/jpeg;base64,YYY');
-
-    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(body.messages[0].content[0].type).toBe('text');
-    expect(body.messages[0].content[1].type).toBe('image_url');
-    expect(body.messages[0].content[1].image_url.url).toBe('data:image/jpeg;base64,YYY');
-  });
-
-  it('响应内容为空时抛错', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(qwenOk('')));
-
+  it('回退路径也无法解析时抛错', async () => {
+    // 注意：Response body 只能消费一次，mock 每次调用都必须新建 Response
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(async () => completion('无法回答'))
+      .mockImplementation(async () => completion('仍然无法回答'));
     await expect(
-      fetchAnswerWithRetry(baseSettings, '题目', []),
-    ).rejects.toThrow('API返回内容为空');
+      fetchAnswerWithRetry(
+        baseSettings,
+        '题目',
+        [],
+        undefined,
+        mockModelFactory(fetchMock),
+      ),
+    ).rejects.toThrow('无法解析模型返回内容');
   });
 });
