@@ -228,6 +228,49 @@ button:active {
     border-color: #c6c8ca;
 }
 
+/* 阶段化进度条（header 下方）：识别中流动 → 成功绿 / 失败红 */
+.progress-track {
+    height: 3px;
+    background-color: #e0e0e0;
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    width: 0;
+    background-color: #4285f4;
+    transition: width 0.3s ease, background-color 0.3s ease;
+}
+
+.progress-fill--running {
+    background-color: #4285f4;
+    animation: progress-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes progress-pulse {
+    0% { width: 15%; }
+    50% { width: 55%; }
+    100% { width: 15%; }
+}
+
+.progress-fill--done {
+    width: 100% !important;
+    background-color: #34a853;
+    animation: none;
+}
+
+.progress-fill--error {
+    width: 100% !important;
+    background-color: #ea4335;
+    animation: none;
+}
+
+.progress-fill--neutral {
+    width: 100% !important;
+    background-color: #9aa0a6;
+    animation: none;
+}
+
 footer {
     text-align: center;
     padding: 12px;

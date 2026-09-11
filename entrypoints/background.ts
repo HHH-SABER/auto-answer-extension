@@ -5,6 +5,7 @@ import { saveToBank, findInBank } from '../core/question-bank';
 import { fetchAnswerWithRetry } from '../core/providers';
 import { notify, broadcastToTabs } from '../core/messaging';
 import { AnswerCache, CACHE_STORAGE_KEY, type CacheEntry } from '../core/answer-cache';
+import { handleCommand } from '../core/commands';
 
 /**
  * Background：单一答案管线 + 消息路由。
@@ -185,6 +186,26 @@ export default defineBackground(() => {
     if (namespace === 'sync' && changes.isEnabled) {
       broadcastStatus(changes.isEnabled.newValue !== false);
     }
+  });
+
+  // 全局快捷键：Alt+A 重新识别 / Alt+S 启用禁用（命令定义见 wxt.config.ts）
+  browser.commands.onCommand.addListener((command) => {
+    void handleCommand(command, {
+      toggle: async () => {
+        // 取反当前状态并写入 storage（onChanged 监听器负责广播到 popup 与页面）
+        const settings = await getSettings();
+        await handleToggle(!settings.isEnabled);
+      },
+      triggerRecognition: async () => {
+        const tabs = await browser.tabs.query({ active: true, currentWindow: true });
+        const tabId = tabs[0]?.id;
+        if (tabId !== undefined) {
+          await browser.tabs.sendMessage(tabId, { type: 'MANUAL_RECOGNITION' }).catch(() => undefined);
+        }
+      },
+    }).catch((err) => {
+      console.warn('[background] 快捷键命令执行失败:', err);
+    });
   });
 
   // 消息路由（webextension-polyfill：直接返回 Promise 作为响应）

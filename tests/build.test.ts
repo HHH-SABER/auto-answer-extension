@@ -42,6 +42,15 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(csp).toContain('https://dashscope.aliyuncs.com');
   });
 
+  it('快捷键命令已注册（Alt+A 识别 / Alt+S 开关）', () => {
+    const commands = manifest.commands ?? {};
+    expect(Object.keys(commands).sort()).toEqual(['toggle-enabled', 'trigger-recognition']);
+    expect(commands['trigger-recognition']?.suggested_key?.default).toBe('Alt+A');
+    expect(commands['toggle-enabled']?.suggested_key?.default).toBe('Alt+S');
+    expect(commands['trigger-recognition']?.description).toBeTruthy();
+    expect(commands['toggle-enabled']?.description).toBeTruthy();
+  });
+
   it('内容脚本带注入 CSS（解析框样式）', () => {
     const css: string[] = manifest.content_scripts.flatMap((cs: any) => cs.css ?? []);
     expect(css.length).toBeGreaterThanOrEqual(1);

@@ -18,6 +18,16 @@ export default defineConfig({
     description: '自动识别题目，提供答案和解析（学习辅助工具）',
     permissions: ['storage', 'activeTab'],
     host_permissions: ['https://dashscope.aliyuncs.com/*'],
+    commands: {
+      'trigger-recognition': {
+        suggested_key: { default: 'Alt+A' },
+        description: '重新识别当前题目',
+      },
+      'toggle-enabled': {
+        suggested_key: { default: 'Alt+S' },
+        description: '启用/禁用插件',
+      },
+    },
     content_security_policy: {
       extension_pages:
         "default-src 'self'; script-src 'self'; object-src 'self'; connect-src https://dashscope.aliyuncs.com; frame-src 'none'",

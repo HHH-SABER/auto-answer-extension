@@ -73,3 +73,30 @@
 .auto-answer-explanation-container .aa-save-btn--done {
   background-color: #2e7d32 !important;
 }
+
+/* 页内状态提示 toast（固定顶部居中，不响应鼠标事件） */
+.auto-answer-toast {
+  position: fixed !important;
+  top: 16px !important;
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+  z-index: 2147483647 !important;
+  padding: 8px 16px !important;
+  border-radius: 6px !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  color: #fff !important;
+  background-color: rgba(32, 33, 36, 0.9) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25) !important;
+  pointer-events: none !important;
+  max-width: 70vw !important;
+  word-break: break-all !important;
+}
+
+.auto-answer-toast--success {
+  background-color: rgba(46, 125, 50, 0.94) !important;
+}
+
+.auto-answer-toast--error {
+  background-color: rgba(198, 40, 40, 0.94) !important;
+}

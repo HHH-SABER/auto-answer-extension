@@ -33,6 +33,37 @@ function updateFooterStatus(message: string, color: string): void {
   elements.footerStatusEl.style.color = color;
 }
 
+// ---- 阶段化进度条（header 下方）：running → done/neutral/error ----
+const progress = {
+  track: document.getElementById('progress-track')!,
+  fill: document.getElementById('progress-fill')!,
+  hideTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+  /** 设置阶段；durationMs 后自动隐藏（不传则保持当前状态） */
+  set(phase: 'running' | 'done' | 'neutral' | 'error', durationMs?: number): void {
+    if (this.hideTimer !== undefined) {
+      clearTimeout(this.hideTimer);
+      this.hideTimer = undefined;
+    }
+    this.track.style.display = 'block';
+    this.fill.className = `progress-fill progress-fill--${phase}`;
+    if (durationMs !== undefined) {
+      this.hideTimer = setTimeout(() => {
+        this.track.style.display = 'none';
+        this.fill.className = 'progress-fill';
+        this.hideTimer = undefined;
+      }, durationMs);
+    }
+  },
+  hide(): void {
+    if (this.hideTimer !== undefined) {
+      clearTimeout(this.hideTimer);
+      this.hideTimer = undefined;
+    }
+    this.track.style.display = 'none';
+    this.fill.className = 'progress-fill';
+  },
+};
+
 /** 渲染答案结果（DOM API + textContent，防 XSS） */
 function renderAnswer(message: Extract<ExtensionMessage, { type: 'ANSWER_FOUND' }>): void {
   document.getElementById('current-question')!.textContent = message.question;
@@ -104,6 +135,7 @@ async function triggerManualRecognition(): Promise<void> {
 
   updateStatus('正在重新识别...', '#fff');
   elements.loadingIndicator.style.display = 'block';
+  progress.set('running');
 
   try {
     const tabs = await browser.tabs.query({ active: true, currentWindow: true });
@@ -150,6 +182,7 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'PROCESSING_QUESTION':
         if (state.isEnabled) {
           updateStatus(`正在处理: ${message.question.substring(0, 30)}...`, '#0000FF');
+          progress.set('running');
         }
         break;
       case 'ANSWER_FOUND':
@@ -157,18 +190,21 @@ document.addEventListener('DOMContentLoaded', () => {
           updateStatus(`已找到答案 (${message.source})`, '#008000');
           updateFooterStatus(`答案: ${message.answer}`, '#000');
           renderAnswer(message);
+          progress.set('done', 2000);
         }
         break;
       case 'NO_ANSWER_FOUND':
         if (state.isEnabled) {
           updateStatus('未找到答案', '#FF0000');
           updateFooterStatus('', '#000');
+          progress.set('neutral', 1500);
         }
         break;
       case 'ERROR_OCCURRED':
         if (state.isEnabled) {
           updateStatus(`错误: ${message.error}`, '#FF0000');
           updateFooterStatus('', '#000');
+          progress.set('error', 3000);
         }
         break;
       case 'STATUS_CHANGED':
