@@ -104,7 +104,7 @@ export default defineContentScript({
       small.appendChild(em);
       container.appendChild(small);
 
-      // 「保存到题库」：打通后台 SAVE_TO_BANK 通道，沉淀有效答案供下次免 API 命中
+      // 「保存到题库」：沉淀有效答案供下次免 API 命中
       const saveBtn = document.createElement('button');
       saveBtn.type = 'button';
       saveBtn.className = 'aa-save-btn';
@@ -129,6 +129,33 @@ export default defineContentScript({
         }
       });
       container.appendChild(saveBtn);
+
+      // 「答案有误」：A2 学习闭环——计入错题本，可在题库管理页更正并复习
+      const wrongBtn = document.createElement('button');
+      wrongBtn.type = 'button';
+      wrongBtn.className = 'aa-save-btn aa-wrong-btn';
+      wrongBtn.textContent = '答案有误';
+      wrongBtn.addEventListener('click', async () => {
+        wrongBtn.disabled = true;
+        wrongBtn.textContent = '记录中…';
+        try {
+          const response = await send({
+            type: 'SAVE_TO_BANK',
+            question: questionData.text,
+            answer: result.answer,
+            explanation: result.explanation,
+            feedback: 'wrong',
+          });
+          if (!response.success) throw new Error(response.error);
+          wrongBtn.textContent = '已记入错题本 ✓';
+          wrongBtn.classList.add('aa-save-btn--done');
+        } catch (err) {
+          console.error('[content] 记入错题本失败:', err);
+          wrongBtn.disabled = false;
+          wrongBtn.textContent = '记录失败，点击重试';
+        }
+      });
+      container.appendChild(wrongBtn);
 
       questionElement.parentNode?.insertBefore(container, questionElement.nextSibling);
     }

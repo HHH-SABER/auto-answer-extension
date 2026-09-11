@@ -138,7 +138,13 @@ async function handleSaveToBank(
   message: Extract<ExtensionMessage, { type: 'SAVE_TO_BANK' }>,
 ): Promise<RpcResult<true>> {
   try {
-    await saveToBank(message.question, message.answer, message.explanation ?? '');
+    await saveToBank(
+      message.question,
+      message.answer,
+      message.explanation ?? '',
+      '用户添加',
+      message.feedback,
+    );
     return { success: true, result: true };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };

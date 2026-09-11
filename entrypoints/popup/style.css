@@ -283,6 +283,20 @@ button:active {
     border-radius: 4px;
 }
 
+/* 今日待复习提示（A2 学习闭环） */
+.due-review {
+    padding: 8px 15px;
+    font-size: 12px;
+    color: #b26a00;
+    background-color: #fff8e1;
+    border-top: 1px solid #f9a825;
+    cursor: pointer;
+}
+
+.due-review:hover {
+    background-color: #ffecb3;
+}
+
 footer {
     text-align: center;
     padding: 12px;

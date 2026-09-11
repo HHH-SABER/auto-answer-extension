@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>题库管理 - 智能题库助手</title>
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>题库管理</h1>
+            <div class="stats">
+                <span id="stat-total">总数 0</span>
+                <span id="stat-wrong" class="stat-wrong">错题 0</span>
+                <span id="stat-due" class="stat-due">今日复习 0</span>
+            </div>
+        </header>
+
+        <div class="toolbar">
+            <input type="search" id="search" placeholder="搜索题目或答案…">
+            <div class="filters">
+                <button class="filter-btn active" data-filter="all">全部</button>
+                <button class="filter-btn" data-filter="wrong">错题本</button>
+                <button class="filter-btn" data-filter="due">今日复习</button>
+            </div>
+            <div class="actions">
+                <button id="export-json">导出 JSON</button>
+                <button id="export-csv">导出 CSV</button>
+                <button id="clear-bank" class="danger">清空题库</button>
+            </div>
+        </div>
+
+        <div id="status" class="status"></div>
+        <div id="list" class="list"></div>
+
+        <footer>数据仅保存在本机浏览器 · 导出文件请自行妥善保管</footer>
+    </div>
+    <script type="module" src="./main.ts"></script>
+</body>
+</html>

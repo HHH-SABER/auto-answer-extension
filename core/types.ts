@@ -37,7 +37,14 @@ export interface Settings {
 export type ExtensionMessage =
   // ---- RPC（发往 background） ----
   | { type: 'GET_ANSWER'; question: string; options: string[]; imageDataUrl?: string }
-  | { type: 'SAVE_TO_BANK'; question: string; answer: string; explanation?: string }
+  | {
+      type: 'SAVE_TO_BANK';
+      question: string;
+      answer: string;
+      explanation?: string;
+      /** 用户反馈：答案有误（错题本）/ 确认正确 */
+      feedback?: 'correct' | 'wrong';
+    }
   | { type: 'GET_STATUS' }
   | { type: 'TOGGLE_EXTENSION'; enabled: boolean }
   // ---- 通知（background → popup / content） ----

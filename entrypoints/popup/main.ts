@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { ExtensionMessage } from '../../core/types';
 import { send } from '../../core/messaging';
+import { getDueReviews } from '../../core/question-bank';
 
 // ======================
 // 全局元素引用
@@ -232,6 +233,19 @@ document.addEventListener('DOMContentLoaded', () => {
       triggerManualRecognition();
     }
   });
+
+  // A2 学习闭环：今日待复习提示（点击打开题库管理页）
+  void getDueReviews()
+    .then((due) => {
+      if (due.length === 0) return;
+      const el = document.getElementById('due-review')!;
+      el.textContent = `今日待复习 ${due.length} 题 · 点击打开题库管理`;
+      el.style.display = 'block';
+      el.addEventListener('click', () => {
+        void browser.tabs.create({ url: browser.runtime.getURL('/bank.html') });
+      });
+    })
+    .catch(() => undefined); // IDB 不可用时静默
 });
 
 console.log('[popup] 已初始化');

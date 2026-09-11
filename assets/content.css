@@ -74,6 +74,16 @@
   background-color: #2e7d32 !important;
 }
 
+/* 「答案有误」反馈按钮（错题本入口） */
+.auto-answer-explanation-container .aa-wrong-btn {
+  margin-left: 8px !important;
+  background-color: #757575 !important;
+}
+
+.auto-answer-explanation-container .aa-wrong-btn:hover:not(:disabled) {
+  background-color: #616161 !important;
+}
+
 /* 页内状态提示 toast（固定顶部居中，不响应鼠标事件） */
 .auto-answer-toast {
   position: fixed !important;
