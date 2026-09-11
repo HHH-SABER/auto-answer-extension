@@ -10,7 +10,8 @@
 export function toGrayscale(rgba: Uint8ClampedArray, width: number, height: number): Uint8Array {
   const gray = new Uint8Array(width * height);
   for (let i = 0, p = 0; p < gray.length; i += 4, p++) {
-    gray[p] = (0.299 * rgba[i] + 0.587 * rgba[i + 1] + 0.114 * rgba[i + 2]) | 0;
+    // 循环不变量保证 i/i+1/i+2 均在界内（noUncheckedIndexedAccess 下需断言）
+    gray[p] = (0.299 * rgba[i]! + 0.587 * rgba[i + 1]! + 0.114 * rgba[i + 2]!) | 0;
   }
   return gray;
 }
@@ -24,8 +25,8 @@ export function integralImage(gray: Uint8Array, width: number, height: number): 
     const dstRow = (y + 1) * (width + 1);
     const prevRow = y * (width + 1);
     for (let x = 0; x < width; x++) {
-      rowSum += gray[srcRow + x];
-      integral[dstRow + x + 1] = integral[prevRow + x + 1] + rowSum;
+      rowSum += gray[srcRow + x]!;
+      integral[dstRow + x + 1] = integral[prevRow + x + 1]! + rowSum;
     }
   }
   return integral;
@@ -58,13 +59,13 @@ export function adaptiveThreshold(
       const area =
         (x2 - x1 + 1) * (y2 - y1 + 1);
       const sum =
-        integral[(y2 + 1) * (width + 1) + (x2 + 1)] -
-        integral[y1 * (width + 1) + (x2 + 1)] -
-        integral[(y2 + 1) * (width + 1) + x1] +
-        integral[y1 * (width + 1) + x1];
+        integral[(y2 + 1) * (width + 1) + (x2 + 1)]! -
+        integral[y1 * (width + 1) + (x2 + 1)]! -
+        integral[(y2 + 1) * (width + 1) + x1]! +
+        integral[y1 * (width + 1) + x1]!;
 
       const threshold = sum / area - C;
-      binary[y * width + x] = gray[y * width + x] > threshold ? 255 : 0;
+      binary[y * width + x] = gray[y * width + x]! > threshold ? 255 : 0;
     }
   }
   return binary;
@@ -83,12 +84,12 @@ export function medianFilter3(
       let k = 0;
       for (let ky = -1; ky <= 1; ky++) {
         const row = (y + ky) * width + x;
-        window[k++] = gray[row - 1];
-        window[k++] = gray[row];
-        window[k++] = gray[row + 1];
+        window[k++] = gray[row - 1]!;
+        window[k++] = gray[row]!;
+        window[k++] = gray[row + 1]!;
       }
       window.sort();
-      out[y * width + x] = window[4];
+      out[y * width + x] = window[4]!;
     }
   }
   return out;

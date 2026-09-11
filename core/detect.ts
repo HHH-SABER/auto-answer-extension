@@ -746,5 +746,5 @@ export function enhancedTextExtraction(element: Element): string {
   if (validTexts.length === 0) return '';
 
   validTexts.sort((a, b) => b.length - a.length);
-  return validTexts[0].replace(/\s+/g, ' ');
+  return validTexts[0]!.replace(/\s+/g, ' ');
 }

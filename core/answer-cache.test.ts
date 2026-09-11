@@ -37,8 +37,8 @@ describe('AnswerCache', () => {
     const cache = new AnswerCache(store, { ttlMs: 1000 });
     await cache.set('题目一', result());
     // 手动把条目改成已过期
-    const key = Object.keys(store.map)[0];
-    store.map[key].createdAt = Date.now() - 2000;
+    const key = Object.keys(store.map)[0]!;
+    store.map[key]!.createdAt = Date.now() - 2000;
     expect(await cache.get('题目一')).toBeNull();
     expect(Object.keys(store.map).length).toBe(0);
   });

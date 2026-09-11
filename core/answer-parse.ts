@@ -15,11 +15,11 @@ export function parseAnswerResponse(raw: string): ParsedAnswer | null {
   // 按优先级构造候选：markdown 代码块 > 非贪婪 {...} > 贪婪 {...} > 原文
   const candidates: string[] = [];
   const fence = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) candidates.push(fence[1]);
+  if (fence?.[1]) candidates.push(fence[1]);
   const braceNonGreedy = raw.match(/\{[\s\S]*?\}/);
-  if (braceNonGreedy) candidates.push(braceNonGreedy[0]);
+  if (braceNonGreedy?.[0]) candidates.push(braceNonGreedy[0]);
   const braceGreedy = raw.match(/\{[\s\S]*\}/);
-  if (braceGreedy) candidates.push(braceGreedy[0]);
+  if (braceGreedy?.[0]) candidates.push(braceGreedy[0]);
   candidates.push(raw);
 
   for (const candidate of candidates) {
@@ -46,8 +46,8 @@ export function parseAnswerFallbackText(raw: string): ParsedAnswer | null {
   if (!answerMatch) return null;
   const explanationMatch = raw.match(/解析[：:]\s*([\s\S]+)/i);
   return {
-    answer: answerMatch[1].trim(),
-    explanation: explanationMatch ? explanationMatch[1].trim() : '',
+    answer: answerMatch[1]!.trim(),
+    explanation: explanationMatch ? explanationMatch[1]!.trim() : '',
   };
 }
 

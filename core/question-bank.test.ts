@@ -100,7 +100,7 @@ describe('question-bank 间隔复习', () => {
     vi.setSystemTime(new Date('2026-09-12T08:00:01Z'));
     const due = await getDueReviews();
     expect(due).toHaveLength(1);
-    expect(due[0].question).toBe('题目甲');
+    expect(due[0]!.question).toBe('题目甲');
   });
 
   it('记住 → 按 stage 推进下一次间隔（stage 1 = 2 天）', async () => {

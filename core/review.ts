@@ -25,7 +25,7 @@ export function reviewDueAt(entry: ReviewableEntry, now = Date.now()): number | 
   const baseMs = new Date(base).getTime();
   if (Number.isNaN(baseMs)) return null;
   // 基线在未来（时钟回拨等异常）→ 以基线 + 间隔为准
-  return baseMs + REVIEW_INTERVAL_DAYS[stage] * DAY_MS;
+  return baseMs + REVIEW_INTERVAL_DAYS[stage]! * DAY_MS;
 }
 
 /** 是否已到期待复习 */

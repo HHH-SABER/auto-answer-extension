@@ -70,7 +70,7 @@ describe('fetchAnswerWithRetry（AI SDK 管线）', () => {
     expect(result.explanation).toBe('HTML 是超文本标记语言');
     expect(result.source).toBe('通义千问');
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0];
+    const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toContain('/chat/completions');
     const body = JSON.parse(String(init?.body));
     expect(body.messages[0].content).toContain('什么是HTML的全称？');
@@ -87,7 +87,7 @@ describe('fetchAnswerWithRetry（AI SDK 管线）', () => {
     );
 
     expect(result.source).toBe('通义千问（视觉）');
-    const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
     expect(JSON.stringify(body)).toContain('data:image/jpeg;base64,XXX');
   });
 

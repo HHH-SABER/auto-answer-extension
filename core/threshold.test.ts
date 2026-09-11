@@ -20,12 +20,12 @@ function naiveAdaptiveThreshold(
           const nx = x + kx;
           const ny = y + ky;
           if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
-            sum += gray[ny * width + nx];
+            sum += gray[ny * width + nx]!;
             count++;
           }
         }
       }
-      binary[y * width + x] = gray[y * width + x] > sum / count - C ? 255 : 0;
+      binary[y * width + x] = gray[y * width + x]! > sum / count - C ? 255 : 0;
     }
   }
   return binary;

@@ -148,8 +148,9 @@ async function triggerManualRecognition(): Promise<void> {
 
   try {
     const tabs = await browser.tabs.query({ active: true, currentWindow: true });
-    if (tabs.length === 0) return;
-    await browser.tabs.sendMessage(tabs[0].id!, { type: 'MANUAL_RECOGNITION' });
+    const tab = tabs[0];
+    if (!tab?.id) return;
+    await browser.tabs.sendMessage(tab.id, { type: 'MANUAL_RECOGNITION' });
   } catch (err) {
     console.error('发送识别请求失败:', err);
     updateStatus('当前页面不受支持（仅学习平台可用）', '#c62828');

@@ -82,7 +82,7 @@ export function preprocessImage(canvas: HTMLCanvasElement): HTMLCanvasElement {
   const output = ctx.createImageData(width, height);
   const d = output.data;
   for (let p = 0, i = 0; p < filtered.length; p++, i += 4) {
-    const v = filtered[p];
+    const v = filtered[p]!;
     d[i] = v; // R
     d[i + 1] = v; // G
     d[i + 2] = v; // B

@@ -64,7 +64,7 @@ export class AnswerCache {
     const overflow = otherKeys.length + 1 - this.maxEntries;
     if (overflow > 0) {
       otherKeys
-        .sort((a, b) => (map[a].createdAt ?? 0) - (map[b].createdAt ?? 0))
+        .sort((a, b) => (map[a]?.createdAt ?? 0) - (map[b]?.createdAt ?? 0))
         .slice(0, overflow)
         .forEach((k) => delete map[k]);
     }

@@ -30,12 +30,12 @@ function naiveThreshold(g: Uint8Array, w: number, h: number, blockSize = 21, C =
           const nx = x + kx;
           const ny = y + ky;
           if (nx >= 0 && nx < w && ny >= 0 && ny < h) {
-            sum += g[ny * w + nx];
+            sum += g[ny * w + nx]!;
             count++;
           }
         }
       }
-      binary[y * w + x] = g[y * w + x] > sum / count - C ? 255 : 0;
+      binary[y * w + x] = g[y * w + x]! > sum / count - C ? 255 : 0;
     }
   }
   return binary;

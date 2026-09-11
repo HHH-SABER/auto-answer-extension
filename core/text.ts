@@ -37,7 +37,7 @@ export function cleanText(text: string): string {
 export function extractOptionLetter(text: string): string | null {
   if (!text) return null;
   const match = text.trim().match(/^([A-Ja-j])\s*[.、:：)）]/);
-  return match ? match[1].toUpperCase() : null;
+  return match ? match[1]!.toUpperCase() : null;
 }
 
 /** 移除选项前缀（字母或数字编号），返回纯内容文本 */

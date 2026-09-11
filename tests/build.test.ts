@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
  * 构建产物断言（防止未来改动 wxt.config.ts 时安全收窄项意外回退）。
  * 需先执行 npm run build；产物缺失时跳过。
  */
-const manifestPath = resolve(__dirname, '../.output/chrome-mv3/manifest.json');
+const manifestPath = resolve(import.meta.dirname, '../.output/chrome-mv3/manifest.json');
 const manifestExists = existsSync(manifestPath);
 
 describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
