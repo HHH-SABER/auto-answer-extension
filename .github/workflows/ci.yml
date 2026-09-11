@@ -26,8 +26,11 @@ jobs:
         run: npm run compile
 
       # build 必须先于 test：tests/build.test.ts 断言依赖 .output 产物
-      - name: 构建
+      - name: 构建（Chrome MV3）
         run: npm run build
+
+      - name: 构建（Firefox MV2）
+        run: npm run build:firefox
 
       - name: 单元/集成测试（含构建产物安全断言）
         run: npm test

@@ -5,6 +5,8 @@ import type { AnswerResult, ExtensionMessage } from '../core/types';
 import { send, notify } from '../core/messaging';
 import {
   detectQuestionElement,
+  detectQuestionElements,
+  assignOptionsToQuestions,
   detectOptionElements,
   enhancedTextExtraction,
   isSupportedLearningPage,
@@ -184,6 +186,33 @@ export default defineContentScript({
       return { element: questionEl, text: questionText, options: processedOptions };
     }
 
+    /**
+     * D2：多题采集——detectQuestionElements 全量检测 + 选项按 DOM 位置归属。
+     * 仅批量路径使用；单题路径保持 getCurrentQuestion 原行为（全局选项全部归属单题）。
+     */
+    async function getCurrentQuestions(): Promise<QuestionData[]> {
+      const questionEls = detectQuestionElements();
+      if (questionEls.length === 0) return [];
+      const optionGroups = assignOptionsToQuestions(questionEls, detectOptionElements());
+      return Promise.all(
+        questionEls.map(async (el, i) => {
+          const questionText = cleanText(enhancedTextExtraction(el));
+          const processedOptions = await Promise.all(
+            (optionGroups[i] ?? []).map(async (option) => {
+              if (option.text.length < 2) {
+                const ocrText = await recognizeTextWithOCR(option.element);
+                if (ocrText && ocrText.length > option.text.length) {
+                  return { ...option, text: cleanText(ocrText) };
+                }
+              }
+              return option;
+            }),
+          );
+          return { element: el, text: questionText, options: processedOptions };
+        }),
+      );
+    }
+
     // ======================
     // 主流程
     // ======================
@@ -204,7 +233,17 @@ export default defineContentScript({
       try {
         if (manual) toast.show('正在识别题目…', 'info');
 
-        const questionData = await getCurrentQuestion();
+        // D2：多题检测。≥2 道文本题 → 批量链路（单次 API 请求）；否则落入原单题流程
+        const questions = await getCurrentQuestions();
+        if (questions.length > 1) {
+          const textQuestions = questions.filter((q) => q.text.length >= 5);
+          if (textQuestions.length > 1) {
+            await processBatch(textQuestions, manual);
+            return;
+          }
+        }
+
+        const questionData = questions.length === 1 ? questions[0]! : await getCurrentQuestion();
         if (!questionData) {
           if (manual) toast.show('未检测到有效题目', 'info');
           notify({ type: 'NO_ANSWER_FOUND' });
@@ -292,6 +331,64 @@ export default defineContentScript({
         }
       } finally {
         state.isProcessing = false;
+      }
+    }
+
+    // ======================
+    // D2：批量流程（同页多题合并为单次请求）
+    // ======================
+
+    async function processBatch(questions: QuestionData[], manual: boolean): Promise<void> {
+      // 批量去重指纹：全页题目归一化拼接
+      const key = normalizeQuestionKey(questions.map((q) => q.text).join('|'));
+      if (key && key === state.lastQuestionKey && Date.now() - state.lastProcessedTime < 30000) {
+        if (manual) toast.show('本页题目刚处理过，请稍后再试', 'info');
+        return;
+      }
+      state.lastQuestionKey = key;
+      state.lastProcessedTime = Date.now();
+
+      notify({ type: 'PROCESSING_QUESTION', question: `本页 ${questions.length} 题（批量）` });
+
+      // 批量链路为非流式：先显示提示骨架，结果就绪后整页渲染
+      panel ??= createPanel();
+      panel.showStreaming(`检测到本页 ${questions.length} 道题目，批量解析中…`);
+
+      const response = await send({
+        type: 'GET_ANSWER_BATCH',
+        items: questions.map((q) => ({ question: q.text, options: q.options.map((opt) => opt.text) })),
+      });
+
+      if (response.success) {
+        const results = response.result;
+        const entries = questions.map((q, i) => {
+          const r = results[i] ?? null;
+          if (r) {
+            // 逐题就地高亮（题干 + 命中选项）
+            highlightAnswer(q, r);
+            notify({
+              type: 'ANSWER_FOUND',
+              question: q.text,
+              answer: r.answer,
+              explanation: r.explanation,
+              source: r.source,
+              lowConfidence: r.lowConfidence,
+            });
+          }
+          return {
+            question: q.text,
+            answer: r?.answer ?? null,
+            explanation: r?.explanation ?? '',
+            source: r?.source ?? '',
+            lowConfidence: r?.lowConfidence,
+          };
+        });
+        panel.showBatch(entries);
+        if (manual) toast.show('批量解析完成 ✓', 'success');
+      } else {
+        toast.show(response.error, 'error');
+        panel.showError(response.error);
+        notify({ type: 'ERROR_OCCURRED', error: response.error });
       }
     }
 

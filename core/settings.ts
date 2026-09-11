@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   visionEnabled: true,
   visionModel: '',
+  tieredModel: true,
   enableLocalDB: true,
   isEnabled: true,
   maxRetries: 3,
@@ -32,6 +33,7 @@ export async function getSettings(): Promise<Settings> {
     'modelName',
     'visionEnabled',
     'visionModel',
+    'tieredModel',
     // 旧版字段（迁移用）
     'apiType',
     'customEndpoint',
@@ -68,6 +70,7 @@ export async function getSettings(): Promise<Settings> {
     apiKey: typeof localData.apiKey === 'string' ? localData.apiKey : '',
     visionEnabled: syncData.visionEnabled !== false,
     visionModel: typeof syncData.visionModel === 'string' ? syncData.visionModel : '',
+    tieredModel: syncData.tieredModel !== false,
     enableLocalDB: syncData.enableLocalDB !== false,
     isEnabled: syncData.isEnabled !== false,
     maxRetries: typeof syncData.maxRetries === 'number' ? syncData.maxRetries : 3,

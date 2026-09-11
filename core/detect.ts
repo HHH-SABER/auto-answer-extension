@@ -400,6 +400,90 @@ export function detectQuestionElement(): Element | null {
   return found;
 }
 
+// ======================
+// D2：同页多题检测
+// ======================
+
+/**
+ * 多题检测：返回最多 max 个互不嵌套的题目元素（DOM 顺序）。
+ * - 选择器优先：首个命中有效题目的选择器胜出（与单题行为一致，控制扫描开销）
+ * - 包含去重：`[class*="question"]` 类宽选择器会同时命中父子层，保留最外层
+ * - 无选择器命中 → 启发式扫描的所有过阈值候选（复用单题扫描核心）
+ */
+export function detectQuestionElements(max = 5): Element[] {
+  const found: Element[] = [];
+
+  const push = (el: Element): void => {
+    for (const acc of found) {
+      if (acc === el) return;
+      if (acc.contains(el) || el.contains(acc)) return; // 嵌套重复，跳过
+    }
+    if (found.length < max) found.push(el);
+  };
+
+  for (const selector of questionSelectors) {
+    let elements: NodeListOf<Element>;
+    try {
+      elements = document.querySelectorAll(selector);
+    } catch {
+      continue; // 非法选择器防御
+    }
+    for (const el of elements) {
+      if (isValidQuestionElement(el)) {
+        push(el);
+        if (found.length >= max) return sortByDocumentOrder(found);
+      }
+    }
+  }
+
+  if (found.length === 0) {
+    for (const { el } of collectHeuristicCandidates()) {
+      if (!isValidQuestionElement(el)) continue;
+      push(el);
+      if (found.length >= max) break;
+    }
+  }
+
+  return sortByDocumentOrder(found);
+}
+
+/** 按 DOM 顺序排序（选项归属依赖题目先后） */
+function sortByDocumentOrder(els: Element[]): Element[] {
+  return [...els].sort((a, b) => {
+    const pos = a.compareDocumentPosition(b);
+    return pos & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  });
+}
+
+/**
+ * 把页面级检测到的选项按 DOM 位置归属到各题：
+ * 选项要么被某题元素包含，要么位于某题元素之后（取最后一个满足者，即紧邻的前题）。
+ * 前置于所有题目的游离选项被丢弃。
+ */
+export function assignOptionsToQuestions(
+  questions: Element[],
+  options: DetectedOption[],
+): DetectedOption[][] {
+  const result: DetectedOption[][] = questions.map(() => []);
+  for (const opt of options) {
+    let owner = -1;
+    for (let i = 0; i < questions.length; i++) {
+      const pos = questions[i]!.compareDocumentPosition(opt.element);
+      if (pos & Node.DOCUMENT_POSITION_CONTAINED_BY) {
+        // opt 在 questions[i] 内部——最精确的归属，直接定主
+        owner = i;
+        break;
+      }
+      if (pos & Node.DOCUMENT_POSITION_FOLLOWING) {
+        // opt 在 questions[i] 之后——暂定归属，继续找更靠后的题
+        owner = i;
+      }
+    }
+    if (owner >= 0) result[owner]!.push(opt);
+  }
+  return result;
+}
+
 export function isValidQuestionElement(element: Element): boolean {
   const text = (element as HTMLElement).innerText?.trim() ?? '';
   if (!text) return false;
@@ -489,9 +573,13 @@ export function isValidQuestionElement(element: Element): boolean {
 }
 
 function findQuestionByHeuristics(): Element | null {
+  return collectHeuristicCandidates()[0]?.el ?? null;
+}
+
+/** D1 启发式扫描的复用核心：返回所有过阈值的候选（DOM 顺序） */
+function collectHeuristicCandidates(): Array<{ el: Element; score: number }> {
+  const candidates: Array<{ el: Element; score: number }> = [];
   const containers = document.querySelectorAll('div, section, article, p, h1, h2, h3, h4');
-  let bestCandidate: Element | null = null;
-  let bestScore = 0;
   // D1: 扫描上限——超大页面（无限滚动）下单次识别开销恒定
   let scanned = 0;
 
@@ -567,13 +655,10 @@ function findQuestionByHeuristics(): Element | null {
       score += 20;
     }
 
-    if (score > bestScore && score > 50) {
-      bestScore = score;
-      bestCandidate = container;
-    }
+    if (score > 50) candidates.push({ el: container, score });
   }
 
-  return bestCandidate;
+  return candidates;
 }
 
 // ======================

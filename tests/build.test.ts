@@ -73,3 +73,41 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(existsSync(resolve(manifestPath, '../content-scripts/content.css'))).toBe(true);
   });
 });
+
+// ---- C3：Firefox MV2 产物断言（wxt build -b firefox 后存在） ----
+const ffManifestPath = resolve(import.meta.dirname, '../.output/firefox-mv2/manifest.json');
+
+describe.skipIf(!existsSync(ffManifestPath))('Firefox MV2 产物断言（C3）', () => {
+  let ff: Record<string, any>;
+  beforeAll(() => {
+    ff = JSON.parse(readFileSync(ffManifestPath, 'utf8')) as Record<string, any>;
+  });
+
+  it('MV2 形态：无静态 content_scripts（F5 运行时注册保留）', () => {
+    expect(ff.manifest_version).toBe(2);
+    expect(ff.content_scripts ?? []).toHaveLength(0);
+  });
+
+  it('MV2 无 optional_host_permissions：可选供应商域名并入 permissions（否则跨域 fetch 被 CORS 拦截）', () => {
+    const perms: string[] = ff.permissions ?? [];
+    for (const p of ['storage', 'activeTab', 'scripting', 'https://dashscope.aliyuncs.com/*']) {
+      expect(perms).toContain(p);
+    }
+    expect(perms).toContain('https://api.deepseek.com/*');
+    expect(perms).toContain('https://api.moonshot.cn/*');
+    // 学习平台域名也并入 MV2 permissions（WXT 转换行为）
+    expect(perms.some((p) => p.includes('yuketang'))).toBe(true);
+    expect(perms).not.toContain('<all_urls>');
+  });
+
+  it('固定 gecko 扩展 ID（storage.sync 依赖）', () => {
+    expect(ff.browser_specific_settings?.gecko?.id).toBeTruthy();
+  });
+
+  it('背景为 event page（scripts），CSP 为字符串且无通配 aliyuncs', () => {
+    expect(ff.background?.scripts).toBeTruthy();
+    const csp: string = ff.content_security_policy ?? '';
+    expect(typeof csp).toBe('string');
+    expect(csp).not.toContain('*.aliyuncs.com');
+  });
+});

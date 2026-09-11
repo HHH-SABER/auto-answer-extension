@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { fetchAnswerWithRetry, type ModelFactory } from './providers';
+import { fetchAnswerWithRetry, fetchAnswerBatch, resolveModelId, hasStrongModel, type ModelFactory } from './providers';
 import type { Settings } from './types';
 
 const baseSettings: Settings = {
@@ -11,6 +11,7 @@ const baseSettings: Settings = {
   apiKey: 'sk-test-1234567890',
   visionEnabled: true,
   visionModel: '',
+  tieredModel: true,
   enableLocalDB: true,
   isEnabled: true,
   maxRetries: 0, // SDK 内置重试关闭，避免测试等待退避
@@ -152,5 +153,64 @@ describe('fetchAnswerWithRetry（AI SDK 管线）', () => {
         mockModelFactory(fetchMock),
       ),
     ).rejects.toThrow('无法解析模型返回内容');
+  });
+});
+
+describe('fetchAnswerBatch（D2 批量链路）', () => {
+  const ITEMS = [
+    { question: '1+1=?', options: ['A. 2', 'B. 3'] },
+    { question: '天空是什么颜色？', options: ['A. 蓝', 'B. 绿'] },
+  ];
+  const BATCH_JSON =
+    '{"answers":[{"answer":"A","explanation":"2"},{"answer":"A","explanation":"蓝"}]}';
+
+  it('批量成功：结果与输入顺序对齐', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => completion(BATCH_JSON));
+    const results = await fetchAnswerBatch(baseSettings, ITEMS, mockModelFactory(fetchMock));
+
+    expect(results).toHaveLength(2);
+    expect(results[0]?.answer).toBe('A');
+    expect(results[0]?.explanation).toBe('2');
+    expect(results[1]?.answer).toBe('A');
+    // 批量走一级模型：请求体提示词含逐题编号
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    expect(String(body.messages[0].content)).toContain('第 1 题');
+    expect(String(body.messages[0].content)).toContain('第 2 题');
+  });
+
+  it('返回数量不足 → 缺失槽位为 null（由调用方兜底）', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => completion('{"answers":[{"answer":"A","explanation":"2"}]}'));
+    const results = await fetchAnswerBatch(baseSettings, ITEMS, mockModelFactory(fetchMock));
+    expect(results[0]?.answer).toBe('A');
+    expect(results[1]).toBeNull();
+  });
+
+  it('空输入直接返回空数组，不发请求', async () => {
+    const fetchMock = vi.fn();
+    const results = await fetchAnswerBatch(baseSettings, [], mockModelFactory(fetchMock));
+    expect(results).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('custom 未配置 baseURL 抛错', async () => {
+    const fetchMock = vi.fn();
+    await expect(
+      fetchAnswerBatch(
+        { ...baseSettings, providerId: 'custom', baseUrl: '' },
+        ITEMS,
+        mockModelFactory(fetchMock),
+      ),
+    ).rejects.toThrow('自定义端点未配置');
+  });
+
+  it('resolveModelId 分级解析：覆盖优先、升级走 strongModel', () => {
+    expect(resolveModelId(baseSettings, false, 1)).toBe('qwen-plus');
+    expect(resolveModelId(baseSettings, false, 2)).toBe('qwen-max');
+    expect(resolveModelId({ ...baseSettings, modelName: 'my-model' }, false, 1)).toBe('my-model');
+    expect(resolveModelId({ ...baseSettings, modelName: 'my-model' }, false, 2)).toBe('qwen-max');
+    expect(hasStrongModel({ ...baseSettings, tieredModel: false })).toBe(false);
+    expect(hasStrongModel({ ...baseSettings, providerId: 'custom' })).toBe(false);
   });
 });

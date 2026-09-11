@@ -2,7 +2,16 @@ import { browser } from 'wxt/browser';
 import type { AnswerResult, ExtensionMessage, RpcResult } from '../core/types';
 import { getSettings, initializeSettings } from '../core/settings';
 import { saveToBank, findInBank } from '../core/question-bank';
-import { fetchAnswerWithStream } from '../core/providers';
+import {
+  fetchAnswerWithStream,
+  fetchAnswerWithRetry,
+  fetchAnswerBatch,
+  hasStrongModel,
+  PROVIDER_PRESETS,
+  type BatchItem,
+  type BatchResult,
+} from '../core/providers';
+import { resolveWithTiering } from '../core/answer-tiering';
 import { notify, broadcastToTabs } from '../core/messaging';
 import { AnswerCache, CACHE_STORAGE_KEY, type CacheEntry } from '../core/answer-cache';
 import { checkAnswerConsistency } from '../core/answer-check';
@@ -93,36 +102,30 @@ async function resolveAnswer(
     }
   }
 
-  // 3. LLM API（imageDataUrl 存在时走视觉链路）
+  // 3. LLM API（imageDataUrl 存在时走视觉链路；D2 分级：低置信升级强模型）
   if (!settings.useThirdPartyAPI) throw new Error('未启用第三方API解析，请在设置中开启');
   if (!settings.apiKey) throw new Error('API密钥未配置，请在设置中填写');
 
-  // E1：流式生成，增量定向推送到发起请求的标签页
-  const result = await fetchAnswerWithStream(settings, question, options, imageDataUrl, (partial) => {
-    if (senderTabId === undefined) return;
-    void browser.tabs
-      .sendMessage(senderTabId, { type: 'STREAM_DELTA', partial })
-      .catch(() => undefined); // 页面关闭等场景静默
-  });
-
-  const answerResult: AnswerResult = {
-    answer: result.answer,
-    explanation: result.explanation,
-    source: result.source,
-  };
-
-  // A3 答案自校验：答案与选项不一致 → 标记低置信（UI 显示"仅供参考"，不静默丢弃）
-  const check = checkAnswerConsistency(answerResult.answer, options);
-  if (!check.consistent) {
-    answerResult.lowConfidence = true;
-    console.warn('[background] 答案一致性校验未通过:', check.reason);
-  }
+  const result = await resolveWithTiering(
+    settings,
+    options,
+    // 一级模型：E1 流式生成，增量定向推送到发起请求的标签页
+    () =>
+      fetchAnswerWithStream(settings, question, options, imageDataUrl, (partial) => {
+        if (senderTabId === undefined) return;
+        void browser.tabs
+          .sendMessage(senderTabId, { type: 'STREAM_DELTA', partial })
+          .catch(() => undefined); // 页面关闭等场景静默
+      }),
+    // 二级强模型：非流式单次（升级仅在低置信时触发）
+    () => fetchAnswerWithRetry(settings, question, options, imageDataUrl, undefined, 2),
+  );
 
   // 写缓存失败不影响主流程
-  answerCache.set(question, answerResult).catch((err) => {
+  answerCache.set(question, result).catch((err) => {
     console.warn('[background] 写入答案缓存失败:', err);
   });
-  return answerResult;
+  return result;
 }
 
 async function handleGetAnswer(
@@ -139,6 +142,141 @@ async function handleGetAnswer(
     return { success: false, error: err instanceof Error ? err.message : String(err) };
   } finally {
     await releaseLock();
+  }
+}
+
+// ======================
+// D2：同页多题批量解析
+// ======================
+
+/** 批量上限：防止启发式误检导致一次请求题目过多 */
+const BATCH_MAX_ITEMS = 5;
+
+async function handleGetAnswerBatch(
+  message: Extract<ExtensionMessage, { type: 'GET_ANSWER_BATCH' }>,
+): Promise<RpcResult<Array<AnswerResult | null>>> {
+  const items: BatchItem[] = message.items
+    .map((i) => ({ question: (i.question ?? '').trim(), options: i.options ?? [] }))
+    .filter((i) => i.question.length >= 5)
+    .slice(0, BATCH_MAX_ITEMS);
+  if (items.length === 0) return { success: false, error: '无有效题目' };
+  if (items.length === 1) {
+    const single = await handleGetAnswer({ type: 'GET_ANSWER', ...items[0]! }, undefined);
+    return single.success ? { success: true, result: [single.result] } : single;
+  }
+
+  const lockError = await acquireLock();
+  if (lockError) return { success: false, error: lockError };
+
+  // 结果数组与输入顺序对齐；null = 该题未解析出
+  const results: Array<AnswerResult | null> = new Array(items.length).fill(null);
+  const missIdx: number[] = [];
+
+  try {
+    const settings = await getSettings();
+
+    // 1. 逐题查缓存与本地题库，收集未命中
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      const cached = await answerCache.get(item.question);
+      if (cached) {
+        results[i] = cached;
+        continue;
+      }
+      if (settings.enableLocalDB) {
+        const bankMatch = await findInBank(item.question);
+        if (bankMatch) {
+          results[i] = {
+            answer: bankMatch.answer,
+            explanation: bankMatch.explanation || '（本地题库命中，无解析）',
+            source: '本地题库',
+            confidence: bankMatch.confidence,
+          };
+          continue;
+        }
+      }
+      missIdx.push(i);
+    }
+
+    if (missIdx.length > 0) {
+      if (!settings.useThirdPartyAPI) throw new Error('未启用第三方API解析，请在设置中开启');
+      if (!settings.apiKey) throw new Error('API密钥未配置，请在设置中填写');
+    }
+
+    // 2. 多题未命中 → 合并为单次批量请求
+    if (missIdx.length > 1) {
+      let batchResults: Array<BatchResult | null> | null = null;
+      try {
+        batchResults = await fetchAnswerBatch(settings, missIdx.map((i) => items[i]!));
+      } catch (err) {
+        // 批量失败 → 降级为逐题请求（不整单失败）
+        console.warn('[background] 批量请求失败，降级为逐题解析:', err instanceof Error ? err.message : err);
+      }
+
+      if (batchResults) {
+        const base = settings.providerId === 'custom' ? '第三方API' : PROVIDER_PRESETS[settings.providerId].label;
+        for (let k = 0; k < missIdx.length; k++) {
+          const i = missIdx[k]!;
+          const slot = batchResults[k] ?? null;
+          if (!slot) continue; // 槽位缺失 → 稍后走单题兜底
+          results[i] = await postProcessBatchItem(settings, items[i]!, slot, base);
+        }
+      }
+    }
+
+    // 3. 槽位兜底：批量缺失 / 批量失败 / 单题未命中 → 走单题管线（含分级与缓存写入）
+    for (const i of missIdx) {
+      if (results[i]) continue;
+      try {
+        results[i] = await resolveAnswer(items[i]!.question, items[i]!.options, undefined, undefined);
+      } catch (err) {
+        console.warn(`[background] 批量第 ${i + 1} 题解析失败:`, err instanceof Error ? err.message : err);
+      }
+    }
+
+    // 4. 未命中题写缓存（命中缓存/题库的不重复写）
+    for (let i = 0; i < items.length; i++) {
+      const r = results[i];
+      if (r && missIdx.includes(i)) {
+        answerCache.set(items[i]!.question, r).catch(() => undefined);
+      }
+    }
+
+    if (results.every((r) => r === null)) {
+      return { success: false, error: '所有题目均未解析出答案' };
+    }
+    return { success: true, result: results };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    await releaseLock();
+  }
+}
+
+/** 批量单项后处理：一致性校验 + 低置信升级强模型（升级失败保留原结果） */
+async function postProcessBatchItem(
+  settings: Awaited<ReturnType<typeof getSettings>>,
+  item: BatchItem,
+  slot: BatchResult,
+  baseLabel: string,
+): Promise<AnswerResult> {
+  const base: AnswerResult = {
+    answer: slot.answer,
+    explanation: slot.explanation,
+    source: `${baseLabel}·批量`,
+  };
+  const check = checkAnswerConsistency(base.answer, item.options);
+  if (check.consistent || !hasStrongModel(settings)) {
+    return check.consistent ? base : { ...base, lowConfidence: true };
+  }
+  // 低置信 → 升级强模型单题重问
+  try {
+    const up = await fetchAnswerWithRetry(settings, item.question, item.options, undefined, undefined, 2);
+    const upCheck = checkAnswerConsistency(up.answer, item.options);
+    return upCheck.consistent ? { ...up, source: up.source } : { ...base, lowConfidence: true };
+  } catch (err) {
+    console.warn('[background] 批量升级强模型失败:', err instanceof Error ? err.message : err);
+    return { ...base, lowConfidence: true };
   }
 }
 
@@ -207,7 +345,9 @@ export async function syncContentScriptRegistration(): Promise<void> {
       js: ['content-scripts/content.js'],
       css: ['content-scripts/content.css'],
       runAt: 'document_idle',
-      persistAcrossSessions: true,
+      // C3：persistAcrossSessions 仅 Chrome 支持；Firefox MV2 无此字段（传入会报错），
+      // 且 Firefox 的运行时注册本就不跨重启——background 每次启动幂等重注册兜底
+      ...(import.meta.env.FIREFOX ? {} : { persistAcrossSessions: true as const }),
     },
   ]);
   console.log(`[background] 内容脚本已注册到 ${enabled.length} 个平台`);
@@ -298,6 +438,8 @@ export default defineBackground(() => {
     switch (message?.type) {
       case 'GET_ANSWER':
         return handleGetAnswer(message, sender.tab?.id);
+      case 'GET_ANSWER_BATCH':
+        return handleGetAnswerBatch(message);
       case 'SAVE_TO_BANK':
         return handleSaveToBank(message);
       case 'GET_STATUS':

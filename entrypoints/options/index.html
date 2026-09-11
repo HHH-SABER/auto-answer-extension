@@ -51,6 +51,12 @@
         </label>
         <div class="note">题干为图片时自动截图发送给视觉模型识别（费用较高，仅图片题触发）；关闭后图片题回退到本地 OCR</div>
 
+        <label>
+            <input type="checkbox" id="tiered-model-enabled">
+            启用分级模型（推荐）
+        </label>
+        <div class="note">日常请求使用便宜模型，答案与选项不匹配时自动升级强模型重答一次，兼顾成本与质量；自定义供应商不支持分级</div>
+
         <label for="vision-model">视觉模型名称</label>
         <input type="text" id="vision-model" placeholder="qwen-vl-plus">
 

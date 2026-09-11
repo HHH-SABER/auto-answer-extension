@@ -1,13 +1,15 @@
 {
   "name": "auto-answer-extension",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "智能题库助手 - 自动识别题目，提供答案和解析（学习辅助工具）",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wxt",
     "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
     "compile": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",

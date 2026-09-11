@@ -5,18 +5,37 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布] - 2026-09-11
+## [1.9.0] - 2026-09-11
 
 ### 工程化（UPGRADE_PLAN C1/C2）
 
 #### 变更
 - **C1 工具链升级**：wxt 0.19.13 → 0.21.4；vitest 2.x → 4.x（对齐 wxt 0.21 的 vite ≥6 peer 要求）；补 `@types/node` 直接依赖；`npm audit` 漏洞清零（tar/giget 传递链）。
 - wxt 0.21 生成的 tsconfig 启用 `noUncheckedIndexedAccess`：为热路径循环与正则匹配等可证在界的索引访问添加非空断言；popup 重新识别的 tab 窄化改为安全判空；构建断言测试 `__dirname` → `import.meta.dirname`。
-- **C2 ESLint + CI**：ESLint 9 平面配置（typescript-eslint recommended），新增 `npm run lint`；`.github/workflows/ci.yml` 门禁（lint → compile → test → build → zip，Node 22，上传 zip 产物）。
+- **C2 ESLint + CI**：ESLint 9 平面配置（typescript-eslint recommended），新增 `npm run lint`；`.github/workflows/ci.yml` 门禁（lint → compile → build 双目标 → test → zip，Node 22，上传 zip 产物）。
 - 死代码清理：panel 只写不读状态、`reviewDueAt` 死参数 `now`（公共签名收敛）、background/content 死导入、测试死导入。
 
-#### 验证
-- tsc 0 错误 / ESLint 0 错误 / 123 用例全通过 / wxt build 成功 / bench 正常。
+### C3：Firefox 构建支持
+
+#### 变更
+- 新增 `npm run build:firefox` / `zip:firefox`（WXT `-b firefox`，自动输出 MV2 形态到 `.output/firefox-mv2`）。
+- `wxt.config.ts` manifest 改为按目标生成的函数：Firefox MV2 下可选供应商域名（DeepSeek/Moonshot/OpenRouter/本地端点）并入安装时 `permissions`（MV2 无 `optional_host_permissions`，否则跨域 fetch 被 CORS 拦截）；CSP 转 MV2 字符串形态；新增 `browser_specific_settings.gecko.id`（storage.sync 依赖固定扩展 ID，最低版本 115）。
+- `persistAcrossSessions` 仅在 Chrome 传入（Firefox 无此字段）：Firefox 上运行时注册不跨重启，由 background 每次启动幂等重注册兜底。
+- 已知限制（MV2 平台约束）：WAR 无法按域名限定（libs 全站可达，均为公开库，风险可接受）。
+
+#### 测试
+- 新增 Firefox MV2 产物断言（MV2 形态、permissions 合并、gecko id、event page 背景、无静态 content_scripts）；CI 增加双目标构建。
+
+### D2：同页多题批量合并 + 分级模型
+
+#### 变更
+- **批量合并**：同页检测到 ≥2 道文本题时合并为单次 API 请求（`GET_ANSWER_BATCH`，上限 5 题）。新增多题检测（`detectQuestionElements`，含嵌套去重）与选项按 DOM 位置归属（`assignOptionsToQuestions`）；结果按输入顺序对齐，缺失槽位自动回退单题管线，批量失败降级为逐题请求。面板新增批量列表视图（题干摘要 + 答案 + 解析 + 低置信角标），逐题就地高亮。缓存/题库逐题命中，未命中才进批量请求。
+- **分级模型**：预设升级为两档——qwen `plus→max`、DeepSeek `chat→reasoner`、Moonshot `8k→32k`（自定义供应商不分级）。默认走一级便宜模型；A3 一致性校验低置信时自动升级强模型重答一次（`resolveWithTiering` 纯函数编排，可注入测试），升级结果通过校验才替换，否则保留原结果并维持"仅供参考"角标；来源标注 `·强模型` / `·批量`。设置页新增「分级模型」开关（默认开启，`tieredModel`）。
+- 单题流式（E1）不受影响：一级模型仍流式增量推送，升级链路为非流式。
+
+#### 测试
+- 新增 22 用例：分级编排 9（一致/升级/双低置信/开关/自定义/覆盖等于强模型/升级失败/注入校验/预设契约）、批量链路 5（对齐/缺失槽位/空输入/custom 校验/分级解析）、选项归属 4（DOM 顺序/包含优先/游离丢弃/空组）+ 构建产物 4。
+- 全量验证：tsc 0 错误 / ESLint 0 错误 / 145 用例全通过 / Chrome MV3 + Firefox MV2 构建成功。
 
 ## [1.8.0] - 2026-09-11
 

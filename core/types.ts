@@ -26,6 +26,8 @@ export interface Settings {
   visionEnabled: boolean;
   /** 视觉模型名覆盖（留空使用预设默认） */
   visionModel: string;
+  /** D2 分级模型：默认用便宜模型，低置信自动升级强模型 */
+  tieredModel: boolean;
   enableLocalDB: boolean;
   isEnabled: boolean;
   maxRetries: number;
@@ -39,6 +41,11 @@ export interface Settings {
 export type ExtensionMessage =
   // ---- RPC（发往 background） ----
   | { type: 'GET_ANSWER'; question: string; options: string[]; imageDataUrl?: string }
+  | {
+      type: 'GET_ANSWER_BATCH';
+      /** D2：同页多题批量解析，结果按输入顺序对齐 */
+      items: Array<{ question: string; options: string[] }>;
+    }
   | {
       type: 'SAVE_TO_BANK';
       question: string;
@@ -72,6 +79,8 @@ export type ExtensionMessage =
 /** RPC 响应类型映射 */
 export interface RpcResponseMap {
   GET_ANSWER: RpcResult<AnswerResult>;
+  /** D2：批量结果与输入顺序对齐；null = 该题未解析出（内容由调用方兜底展示） */
+  GET_ANSWER_BATCH: RpcResult<Array<AnswerResult | null>>;
   SAVE_TO_BANK: RpcResult<true>;
   GET_STATUS: { enabled: boolean };
   TOGGLE_EXTENSION: RpcResult<true>;

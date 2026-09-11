@@ -11,22 +11,38 @@ export const LEARNING_PLATFORM_MATCHES = [
   '*://*.icourse163.org/*',
 ];
 
+/** B1 可选供应商端点（Chrome MV3 走 optional_host_permissions 运行时授权） */
+const OPTIONAL_HOST_PATTERNS = [
+  'https://api.deepseek.com/*',
+  'https://api.moonshot.cn/*',
+  'https://openrouter.ai/*',
+  'http://localhost/*',
+  'http://127.0.0.1/*',
+];
+
 export default defineConfig({
+  // Firefox AMO 数据收集声明警告：个人工具不涉及，抑制
+  suppressWarnings: { firefoxDataCollection: true },
   // manifest.version 取自 package.json
-  manifest: {
+  manifest: ({ browser, manifestVersion }) => ({
     name: '智能题库助手',
     description: '自动识别题目，提供答案和解析（学习辅助工具）',
     host_permissions: ['https://dashscope.aliyuncs.com/*'],
-    // B1 供应商预设/自定义端点：运行时按需授权（不扩大安装时权限面）
-    optional_host_permissions: [
-      'https://api.deepseek.com/*',
-      'https://api.moonshot.cn/*',
-      'https://openrouter.ai/*',
-      'http://localhost/*',
-      'http://127.0.0.1/*',
-    ],
+    // C3 Firefox：MV2 无 optional_host_permissions，跨域 fetch 必须安装时授权；
+    // storage.sync 需要固定扩展 ID（browser_specific_settings）
+    ...(browser === 'firefox'
+      ? {
+          permissions: ['storage', 'activeTab', 'scripting', ...OPTIONAL_HOST_PATTERNS],
+          browser_specific_settings: {
+            gecko: { id: 'auto-answer@hhh-saber.dev', strict_min_version: '115.0' },
+          },
+        }
+      : {
+          permissions: ['storage', 'activeTab', 'scripting'],
+          // B1 供应商预设/自定义端点：运行时按需授权（不扩大安装时权限面）
+          optional_host_permissions: OPTIONAL_HOST_PATTERNS,
+        }),
     // F5：scripting 权限用于运行时注册/注销内容脚本（平台 opt-in）
-    permissions: ['storage', 'activeTab', 'scripting'],
     commands: {
       'trigger-recognition': {
         suggested_key: { default: 'Alt+A' },
@@ -37,10 +53,18 @@ export default defineConfig({
         description: '启用/禁用插件',
       },
     },
-    content_security_policy: {
-      extension_pages:
-        "default-src 'self'; script-src 'self'; object-src 'self'; connect-src https://dashscope.aliyuncs.com; frame-src 'none'",
-    },
+    // Firefox MV2 的 CSP 为字符串形态（WXT 转换），仅 Chrome MV3 用对象形态
+    ...(manifestVersion === 3
+      ? {
+          content_security_policy: {
+            extension_pages:
+              "default-src 'self'; script-src 'self'; object-src 'self'; connect-src https://dashscope.aliyuncs.com; frame-src 'none'",
+          },
+        }
+      : {
+          content_security_policy:
+            "script-src 'self'; object-src 'self'; frame-src 'none'",
+        }),
     web_accessible_resources: [
       {
         resources: ['libs/*'],
@@ -52,5 +76,5 @@ export default defineConfig({
       '48': '/icons/icon48.png',
       '128': '/icons/icon128.png',
     },
-  },
+  }),
 });

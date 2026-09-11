@@ -25,6 +25,7 @@ const settings: Settings = {
   apiKey: 'sk-test',
   visionEnabled: true,
   visionModel: '',
+  tieredModel: true,
   enableLocalDB: true,
   isEnabled: true,
   maxRetries: 0,

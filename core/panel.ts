@@ -35,8 +35,19 @@ export interface PanelHandle {
   updateStreaming(partial: { answer?: string; explanation?: string }): void;
   /** 面板内错误态（保留骨架可重试） */
   showError(message: string): void;
+  /** D2：批量结果列表（answer 为 null 表示该题未解析出） */
+  showBatch(entries: PanelBatchEntry[]): void;
   hide(): void;
   destroy(): void;
+}
+
+/** D2 批量面板单条目 */
+export interface PanelBatchEntry {
+  question: string;
+  answer: string | null;
+  explanation: string;
+  source: string;
+  lowConfidence?: boolean;
 }
 
 /** 将浮层坐标夹取到视口内（防拖出屏幕） */
@@ -139,6 +150,18 @@ const PANEL_CSS = `
 .aa-collapsed-label { font-size: 12px; padding: 6px 10px; display: none; }
 .aa-panel--collapsed .aa-collapsed-label { display: block; }
 .aa-panel--collapsed .aa-head { cursor: pointer; }
+
+/* D2 批量列表 */
+.aa-batch-hint { font-size: 12px; color: #3c4043; margin-bottom: 8px; }
+.aa-batch-item { padding: 8px 0; border-top: 1px solid #f1f3f4; }
+.aa-batch-item:first-of-type { border-top: none; }
+.aa-batch-q { font-size: 12px; color: #202124; line-height: 1.4; word-break: break-all; }
+.aa-batch-q .aa-batch-no { font-weight: 700; color: #3367d6; margin-right: 4px; }
+.aa-batch-a { font-size: 13px; font-weight: 700; color: #1b5e20; background: #e8f5e9; border-radius: 6px; padding: 4px 8px; margin-top: 4px; word-break: break-all; }
+.aa-batch-a--low { background: #fff8e1; color: #b26a00; border: 1px solid #f9a825; }
+.aa-batch-a--miss { background: #fce8e6; color: #c5221f; font-weight: 500; }
+.aa-batch-e { font-size: 11px; color: #5f6368; line-height: 1.5; margin-top: 3px; word-break: break-all; }
+.aa-batch-s { font-size: 10px; color: #9aa0a6; margin-top: 2px; }
 `;
 
 /** 构建面板（单例）。返回句柄；destroy 后可重新 createPanel。 */
@@ -376,6 +399,64 @@ export function createPanel(): PanelHandle {
     streamEls = { answer: answerEl, explanation: exEl };
   }
 
+  // ======================
+  // D2：批量结果列表
+  // ======================
+
+  function showBatch(entries: PanelBatchEntry[]): void {
+    ensureDom();
+    collapsed = false;
+    streamEls = null;
+    panelEl!.classList.remove('aa-panel--collapsed');
+
+    const body = clearBody();
+
+    const hint = document.createElement('div');
+    hint.className = 'aa-batch-hint';
+    const okCount = entries.filter((e) => e.answer !== null).length;
+    hint.textContent = `本页共 ${entries.length} 题，已解析 ${okCount} 题（批量请求）`;
+    body.appendChild(hint);
+
+    entries.forEach((entry, i) => {
+      const item = document.createElement('div');
+      item.className = 'aa-batch-item';
+
+      const q = document.createElement('div');
+      q.className = 'aa-batch-q';
+      const no = document.createElement('span');
+      no.className = 'aa-batch-no';
+      no.textContent = `${i + 1}.`;
+      q.appendChild(no);
+      q.appendChild(document.createTextNode(entry.question.length > 80 ? `${entry.question.slice(0, 80)}…` : entry.question));
+
+      const a = document.createElement('div');
+      if (entry.answer === null) {
+        a.className = 'aa-batch-a aa-batch-a--miss';
+        a.textContent = '未解析出答案';
+      } else {
+        a.className = `aa-batch-a${entry.lowConfidence ? ' aa-batch-a--low' : ''}`;
+        a.textContent = entry.lowConfidence ? `${entry.answer}（存疑）` : entry.answer;
+      }
+
+      item.append(q, a);
+
+      if (entry.answer !== null && entry.explanation) {
+        const e = document.createElement('div');
+        e.className = 'aa-batch-e';
+        e.textContent = entry.explanation;
+        item.appendChild(e);
+      }
+      if (entry.answer !== null) {
+        const s = document.createElement('div');
+        s.className = 'aa-batch-s';
+        s.textContent = `来源: ${entry.source || '未知'}`;
+        item.appendChild(s);
+      }
+
+      body.appendChild(item);
+    });
+  }
+
   function updateStreaming(partial: { answer?: string; explanation?: string }): void {
     if (!streamEls) return;
     if (partial.answer !== undefined) streamEls.answer.textContent = partial.answer || '…';
@@ -405,5 +486,5 @@ export function createPanel(): PanelHandle {
     hide();
   }
 
-  return { show, showStreaming, updateStreaming, showError, hide, destroy };
+  return { show, showStreaming, updateStreaming, showError, showBatch, hide, destroy };
 }
