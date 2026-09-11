@@ -1,4 +1,4 @@
-import { generateObject, generateText } from 'ai';
+import { generateObject, generateText, streamObject } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { APICallError } from '@ai-sdk/provider';
 import { z } from 'zod';
@@ -151,4 +151,73 @@ function finish(settings: Settings, useVision: boolean, answer: string, explanat
     explanation: cleanText(explanation),
     source: sourceLabel(settings, useVision),
   };
+}
+
+/** 流式增量回调：partial 为目前为止的部分对象快照 */
+export type StreamPartial = { answer?: string; explanation?: string };
+
+/**
+ * E1：流式生成答案（streamObject 增量推送）。
+ * 失败（含流式不兼容的供应商）→ 回退非流式 fetchAnswerWithRetry（内部自带重试）。
+ */
+export async function fetchAnswerWithStream(
+  settings: Settings,
+  question: string,
+  options: string[],
+  imageDataUrl: string | undefined,
+  onPartial: (partial: StreamPartial) => void,
+  modelFactory: ModelFactory = createOpenAICompatibleModel,
+): Promise<ProviderResult> {
+  if (settings.providerId === 'custom' && !settings.baseUrl.trim()) {
+    throw new Error('自定义端点未配置');
+  }
+
+  const useVision = !!imageDataUrl;
+  const prompt = useVision ? buildVisionPrompt(question, options) : buildPrompt(question, options);
+  const messages = [
+    {
+      role: 'user' as const,
+      content: useVision
+        ? [
+            { type: 'text' as const, text: prompt },
+            { type: 'image' as const, image: imageDataUrl! },
+          ]
+        : prompt,
+    },
+  ];
+
+  const model = modelFactory(settings, useVision);
+  const abortSignal = AbortSignal.timeout(90_000);
+
+  try {
+    const { partialObjectStream, object } = await streamObject({
+      model,
+      schema: answerSchema,
+      messages,
+      maxRetries: 0,
+      abortSignal,
+    });
+    // 消费增量流（与最终结果并行）；消费循环失败不影响结果等待
+    void (async () => {
+      try {
+        for await (const partial of partialObjectStream) {
+          if (partial && typeof partial === 'object') {
+            onPartial({ answer: partial.answer, explanation: partial.explanation });
+          }
+        }
+      } catch {
+        // 增量消费失败不影响最终结果
+      }
+    })();
+    const obj = await object;
+    return finish(settings, useVision, obj.answer, obj.explanation);
+  } catch (err) {
+    // 认证/参数类错误（4xx，除 429）回退也不会成功，直接向上抛
+    if (APICallError.isInstance(err)) {
+      const status = err.statusCode ?? 0;
+      if (status >= 400 && status < 500 && status !== 429) throw err;
+    }
+    console.warn(`[providers] 流式生成失败，回退非流式管线: ${err instanceof Error ? err.message : err}`);
+    return fetchAnswerWithRetry(settings, question, options, imageDataUrl, modelFactory);
+  }
 }

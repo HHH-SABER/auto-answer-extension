@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import type { AnswerResult, ExtensionMessage, RpcResult } from '../core/types';
 import { getSettings, initializeSettings } from '../core/settings';
 import { saveToBank, findInBank } from '../core/question-bank';
-import { fetchAnswerWithRetry } from '../core/providers';
+import { fetchAnswerWithRetry, fetchAnswerWithStream } from '../core/providers';
 import { notify, broadcastToTabs } from '../core/messaging';
 import { AnswerCache, CACHE_STORAGE_KEY, type CacheEntry } from '../core/answer-cache';
 import { checkAnswerConsistency } from '../core/answer-check';
@@ -57,11 +57,12 @@ const answerCache = new AnswerCache({
   save: (map) => browser.storage.local.set({ [CACHE_STORAGE_KEY]: map }),
 });
 
-/** 答案管线：答案缓存 → 本地题库 → API（文本/视觉，成功后本地校验并写缓存） */
+/** 答案管线：答案缓存 → 本地题库 → API（文本/视觉，成功后本地校验并写缓存）；onPartial 用于流式推送 */
 async function resolveAnswer(
   question: string,
   options: string[],
-  imageDataUrl?: string,
+  imageDataUrl: string | undefined,
+  senderTabId: number | undefined,
 ): Promise<AnswerResult> {
   // 图片题允许题干文本为空（以截图为准）
   if (!imageDataUrl && (!question || question.trim().length < 3)) {
@@ -91,12 +92,13 @@ async function resolveAnswer(
   if (!settings.useThirdPartyAPI) throw new Error('未启用第三方API解析，请在设置中开启');
   if (!settings.apiKey) throw new Error('API密钥未配置，请在设置中填写');
 
-  const result = await fetchAnswerWithRetry(
-    settings,
-    question,
-    options,
-    imageDataUrl,
-  );
+  // E1：流式生成，增量定向推送到发起请求的标签页
+  const result = await fetchAnswerWithStream(settings, question, options, imageDataUrl, (partial) => {
+    if (senderTabId === undefined) return;
+    void browser.tabs
+      .sendMessage(senderTabId, { type: 'STREAM_DELTA', partial })
+      .catch(() => undefined); // 页面关闭等场景静默
+  });
 
   const answerResult: AnswerResult = {
     answer: result.answer,
@@ -120,12 +122,13 @@ async function resolveAnswer(
 
 async function handleGetAnswer(
   message: Extract<ExtensionMessage, { type: 'GET_ANSWER' }>,
+  senderTabId: number | undefined,
 ): Promise<RpcResult<AnswerResult>> {
   const lockError = await acquireLock();
   if (lockError) return { success: false, error: lockError };
 
   try {
-    const result = await resolveAnswer(message.question, message.options ?? [], message.imageDataUrl);
+    const result = await resolveAnswer(message.question, message.options ?? [], message.imageDataUrl, senderTabId);
     return { success: true, result };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
@@ -237,11 +240,11 @@ export default defineBackground(() => {
   });
 
   // 消息路由（webextension-polyfill：直接返回 Promise 作为响应）
-  browser.runtime.onMessage.addListener((raw: unknown) => {
+  browser.runtime.onMessage.addListener((raw: unknown, sender: { tab?: { id?: number } }) => {
     const message = raw as ExtensionMessage | null | undefined;
     switch (message?.type) {
       case 'GET_ANSWER':
-        return handleGetAnswer(message);
+        return handleGetAnswer(message, sender.tab?.id);
       case 'SAVE_TO_BANK':
         return handleSaveToBank(message);
       case 'GET_STATUS':

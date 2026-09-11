@@ -250,7 +250,11 @@ export default defineContentScript({
 
         notify({ type: 'PROCESSING_QUESTION', question: questionText });
 
-        // 单一管线在 background：缓存 → 题库 → API（含视觉链路）
+        // E1：流式态面板骨架（缓存/题库命中时响应立即返回并覆盖骨架）
+        panel ??= createPanel();
+        panel.showStreaming(questionText, { fromImage: !!imageDataUrl });
+
+        // 单一管线在 background：缓存 → 题库 → API（含视觉/流式链路）
         const response = await send({
           type: 'GET_ANSWER',
           question: questionText,
@@ -272,8 +276,9 @@ export default defineContentScript({
             lowConfidence: result.lowConfidence,
           });
         } else {
-          // 失败反馈无论手动/自动都展示（错误重要，且解析框不会出现）
+          // 失败反馈无论手动/自动都展示（错误重要）
           toast.show(response.error, 'error');
+          panel.showError(response.error);
           notify({ type: 'ERROR_OCCURRED', error: response.error });
         }
       } catch (err) {
@@ -303,6 +308,11 @@ export default defineContentScript({
             message.enabled ? 'success' : 'info',
           );
           if (!message.enabled) clearAllOverlays();
+          return undefined;
+
+        // E1：流式增量 → 面板渐进渲染
+        case 'STREAM_DELTA':
+          panel?.updateStreaming(message.partial);
           return undefined;
 
         case 'MANUAL_RECOGNITION': {

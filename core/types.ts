@@ -65,7 +65,9 @@ export type ExtensionMessage =
       lowConfidence?: boolean;
     }
   | { type: 'NO_ANSWER_FOUND' }
-  | { type: 'ERROR_OCCURRED'; error: string };
+  | { type: 'ERROR_OCCURRED'; error: string }
+  // ---- 通知（background → content，定向流式增量） ----
+  | { type: 'STREAM_DELTA'; partial: { answer?: string; explanation?: string } };
 
 /** RPC 响应类型映射 */
 export interface RpcResponseMap {

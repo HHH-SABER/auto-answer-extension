@@ -29,6 +29,12 @@ export interface PanelActions {
 
 export interface PanelHandle {
   show(data: PanelData, actions: PanelActions): void;
+  /** E1：显示流式生成中的骨架，随后用 updateStreaming 渐进渲染 */
+  showStreaming(question: string, opts?: { fromImage?: boolean }): void;
+  /** E1：更新流式部分内容 */
+  updateStreaming(partial: { answer?: string; explanation?: string }): void;
+  /** 面板内错误态（保留骨架可重试） */
+  showError(message: string): void;
   hide(): void;
   destroy(): void;
 }
@@ -143,6 +149,8 @@ export function createPanel(): PanelHandle {
   let collapsed = false;
   let actions: PanelActions | null = null;
   let data: PanelData | null = null;
+  /** E1：流式渲染容器（存在表示处于流式态） */
+  let streamEls: { answer: HTMLElement; explanation: HTMLElement } | null = null;
 
   function ensureDom(): void {
     if (host) return;
@@ -281,6 +289,7 @@ export function createPanel(): PanelHandle {
     data = next;
     actions = nextActions;
     collapsed = false;
+    streamEls = null;
     panelEl!.classList.remove('aa-panel--collapsed');
 
     const body = clearBody();
@@ -320,16 +329,87 @@ export function createPanel(): PanelHandle {
     body.appendChild(ops);
   }
 
+  // ======================
+  // E1：流式态
+  // ======================
+
+  function showStreaming(question: string, opts?: { fromImage?: boolean }): void {
+    ensureDom();
+    data = null;
+    actions = null;
+    collapsed = false;
+    panelEl!.classList.remove('aa-panel--collapsed');
+
+    const body = clearBody();
+
+    const q = document.createElement('div');
+    q.className = 'aa-row';
+    const qLabel = document.createElement('span');
+    qLabel.className = 'aa-label';
+    qLabel.textContent = '题目';
+    const qText = document.createElement('div');
+    qText.className = 'aa-question';
+    qText.textContent = question || '（图片题，内容见截图）';
+    q.append(qLabel, qText);
+    body.appendChild(q);
+
+    const answerLabel = document.createElement('span');
+    answerLabel.className = 'aa-label';
+    answerLabel.textContent = '答案';
+    const answerEl = document.createElement('div');
+    answerEl.className = 'aa-answer';
+    answerEl.textContent = '…';
+    const answerRow = document.createElement('div');
+    answerRow.className = 'aa-row';
+    answerRow.append(answerLabel, answerEl);
+    body.appendChild(answerRow);
+
+    const exLabel = document.createElement('span');
+    exLabel.className = 'aa-label';
+    exLabel.textContent = '解析';
+    const exEl = document.createElement('div');
+    exEl.className = 'aa-explain';
+    const exRow = document.createElement('div');
+    exRow.className = 'aa-row';
+    exRow.append(exLabel, exEl);
+    body.appendChild(exRow);
+
+    const meta = document.createElement('div');
+    meta.className = 'aa-meta';
+    meta.textContent = opts?.fromImage ? '视觉模型生成中…' : '生成中…';
+    body.appendChild(meta);
+
+    streamEls = { answer: answerEl, explanation: exEl };
+  }
+
+  function updateStreaming(partial: { answer?: string; explanation?: string }): void {
+    if (!streamEls) return;
+    if (partial.answer !== undefined) streamEls.answer.textContent = partial.answer || '…';
+    if (partial.explanation !== undefined) streamEls.explanation.textContent = partial.explanation;
+  }
+
+  function showError(message: string): void {
+    if (!streamEls) {
+      // 非流式态：退化为 toast 类提示（保持面板隐藏逻辑不变）
+      return;
+    }
+    streamEls.answer.textContent = '生成失败';
+    streamEls.explanation.textContent = message;
+    streamEls.answer.classList.add('aa-answer--low');
+    streamEls = null;
+  }
+
   function hide(): void {
     host?.remove();
     host = null;
     root = null;
     panelEl = null;
+    streamEls = null;
   }
 
   function destroy(): void {
     hide();
   }
 
-  return { show, hide, destroy };
+  return { show, showStreaming, updateStreaming, showError, hide, destroy };
 }
