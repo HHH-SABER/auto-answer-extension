@@ -16,7 +16,6 @@ export default defineConfig({
   manifest: {
     name: '智能题库助手',
     description: '自动识别题目，提供答案和解析（学习辅助工具）',
-    permissions: ['storage', 'activeTab'],
     host_permissions: ['https://dashscope.aliyuncs.com/*'],
     // B1 供应商预设/自定义端点：运行时按需授权（不扩大安装时权限面）
     optional_host_permissions: [
@@ -26,6 +25,8 @@ export default defineConfig({
       'http://localhost/*',
       'http://127.0.0.1/*',
     ],
+    // F5：scripting 权限用于运行时注册/注销内容脚本（平台 opt-in）
+    permissions: ['storage', 'activeTab', 'scripting'],
     commands: {
       'trigger-recognition': {
         suggested_key: { default: 'Alt+A' },

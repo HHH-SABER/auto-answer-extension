@@ -27,6 +27,8 @@ export default defineContentScript({
     '*://*.zhihuishu.com/*',
     '*://*.icourse163.org/*',
   ],
+  // F5：运行时注册（chrome.scripting），按平台开关动态启停注入
+  registration: 'runtime',
   runAt: 'document_idle',
   main() {
     const state = {

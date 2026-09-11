@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import { getSettings, saveSettings } from '../../core/settings';
 import { bankSize } from '../../core/question-bank';
 import { PROVIDER_PRESETS } from '../../core/providers';
+import { PLATFORMS, ENABLED_PLATFORMS_KEY, normalizeEnabledPlatforms } from '../../core/platforms';
 import type { ProviderId } from '../../core/types';
 
 const PROVIDER_IDS: ProviderId[] = ['qwen', 'deepseek', 'moonshot', 'custom'];
@@ -111,6 +112,42 @@ function showStatus(message: string, isSuccess: boolean, autoHide = true): void 
   }
 }
 
+// ======================
+// F5：平台注入管理
+// ======================
+
+async function loadPlatforms(): Promise<void> {
+  const data = (await browser.storage.sync.get(ENABLED_PLATFORMS_KEY)) as Record<string, unknown>;
+  const enabled = normalizeEnabledPlatforms(data[ENABLED_PLATFORMS_KEY]);
+  const enabledSet = new Set(enabled);
+
+  const list = document.getElementById('platform-list')!;
+  list.textContent = '';
+  for (const platform of PLATFORMS) {
+    const row = document.createElement('label');
+    row.className = 'platform-row';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = enabledSet.has(platform.id);
+    checkbox.addEventListener('change', async () => {
+      const next = checkbox.checked
+        ? [...new Set([...enabledSet, platform.id])]
+        : enabled.filter((id) => id !== platform.id);
+      await browser.storage.sync.set({ [ENABLED_PLATFORMS_KEY]: next });
+      showStatus(
+        next.includes(platform.id)
+          ? `${platform.label} 已启用注入`
+          : `${platform.label} 已停用注入`,
+        true,
+      );
+    });
+    const text = document.createElement('span');
+    text.textContent = platform.label;
+    row.append(checkbox, text);
+    list.appendChild(row);
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   elements.saveBtn.addEventListener('click', save);
   elements.providerIdSelect.addEventListener('change', () => {
@@ -118,4 +155,5 @@ document.addEventListener('DOMContentLoaded', () => {
       elements.providerIdSelect.value === 'custom' ? 'block' : 'none';
   });
   loadSettings();
+  loadPlatforms();
 });

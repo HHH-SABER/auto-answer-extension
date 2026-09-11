@@ -12,19 +12,23 @@ const manifestExists = existsSync(manifestPath);
 describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, any>;
 
-  it('内容脚本仅注入 7 个目标学习平台', () => {
-    const matches: string[] = manifest.content_scripts.flatMap((cs: any) => cs.matches);
-    expect(matches).toHaveLength(7);
-    expect(matches.every((m) => m.includes('*://*.') && m.endsWith('/*'))).toBe(true);
+  it('内容脚本为运行时注册（F5 平台 opt-in），manifest 无静态 content_scripts', () => {
+    // F5 后注入由 chrome.scripting.registerContentScripts 动态管理
+    expect(manifest.content_scripts ?? []).toHaveLength(0);
   });
 
-  it('权限最小化（不含 tabs/scripting/<all_urls> 等高权限）', () => {
+  it('权限：scripting 用于运行时注入，无 tabs/history/cookies/<all_urls>', () => {
     const perms: string[] = manifest.permissions ?? [];
+    expect(perms).toContain('scripting'); // F5 运行时注册所需
     expect(perms).not.toContain('tabs');
-    expect(perms).not.toContain('scripting');
     expect(perms).not.toContain('history');
     expect(perms).not.toContain('cookies');
-    expect(manifest.host_permissions).toEqual(['https://dashscope.aliyuncs.com/*']);
+    expect(perms).not.toContain('<all_urls>');
+    // runtime 注册模式：平台域名由 WXT 并入 host_permissions（仍限定 7 个学习平台）
+    const host: string[] = manifest.host_permissions;
+    expect(host).toContain('https://dashscope.aliyuncs.com/*');
+    expect(host.filter((h) => h !== 'https://dashscope.aliyuncs.com/*')).toHaveLength(7);
+    expect(host.every((h) => h.includes('yuketang') || h.includes('rainclassroom') || h.includes('xuetangx') || h.includes('zhihuishu') || h.includes('icourse163') || h.includes('dashscope'))).toBe(true);
   });
 
   it('web_accessible_resources 不暴露 popup.js，仅 libs 且限定域名', () => {
@@ -59,8 +63,9 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(commands['toggle-enabled']?.description).toBeTruthy();
   });
 
-  it('内容脚本带注入 CSS（解析框样式）', () => {
-    const css: string[] = manifest.content_scripts.flatMap((cs: any) => cs.css ?? []);
-    expect(css.length).toBeGreaterThanOrEqual(1);
+  it('内容脚本 JS/CSS 产物存在（F5 运行时注册引用）', () => {
+    // runtime 注册模式下 CSS 不在 manifest，由 background 注册时引用 css: ['content-scripts/content.css']
+    expect(existsSync(resolve(manifestPath, '../content-scripts/content.js'))).toBe(true);
+    expect(existsSync(resolve(manifestPath, '../content-scripts/content.css'))).toBe(true);
   });
 });

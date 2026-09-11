@@ -5,6 +5,21 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.8.0] - 2026-09-11
+
+### 阶段三（末）：F5 内容脚本注入 opt-in（平台管理）
+
+#### 变更
+- **内容脚本迁移为运行时注册**：manifest 不再静态声明 `content_scripts`（WXT `registration: 'runtime'`），改由 background 经 `chrome.scripting.registerContentScripts`（`persistAcrossSessions: true`）按平台开关动态注册/注销。
+- **options 页新增「平台注入管理」**：5 个平台组（雨课堂×2 / 学堂在线 / 智慧树 / 中国大学MOOC）独立开关，变更即时生效（新页面；已打开页面需刷新）。默认全部启用，与历史行为一致，老用户无感。
+- `scripting` 权限回归（运行时注入的必要 API）；平台域名经 runtime 注册模式并入 `host_permissions`（仍严格限定 7 个学习平台，无 `<all_urls>`）。
+
+#### 测试
+- 构建产物断言更新：manifest 无静态 content_scripts、permissions 含 scripting、host_permissions 限定 dashscope + 7 平台域名、可选主机权限不含 `<all_urls>`。
+
+#### 兼容性
+- 升级后扩展重启即自动按默认（全开）完成注册；`persistAcrossSessions` 保证浏览器重启后注册保留。
+
 ## [1.7.0] - 2026-09-11
 
 ### 阶段三（下）：E1 流式输出

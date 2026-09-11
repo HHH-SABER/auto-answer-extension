@@ -7,6 +7,11 @@ import { notify, broadcastToTabs } from '../core/messaging';
 import { AnswerCache, CACHE_STORAGE_KEY, type CacheEntry } from '../core/answer-cache';
 import { checkAnswerConsistency } from '../core/answer-check';
 import { handleCommand } from '../core/commands';
+import {
+  ENABLED_PLATFORMS_KEY,
+  normalizeEnabledPlatforms,
+  enabledPlatformMatches,
+} from '../core/platforms';
 
 /**
  * Background：单一答案管线 + 消息路由。
@@ -171,6 +176,43 @@ async function broadcastStatus(enabled: boolean): Promise<void> {
   await broadcastToTabs({ type: 'STATUS_CHANGED', enabled });
 }
 
+// ======================
+// F5：内容脚本运行时注册（平台 opt-in）
+// ======================
+
+const CONTENT_SCRIPT_ID = 'platform-content-script';
+
+/** 依据 enabledPlatforms 同步动态注册的内容脚本（幂等） */
+export async function syncContentScriptRegistration(): Promise<void> {
+  const data = (await browser.storage.sync.get(ENABLED_PLATFORMS_KEY)) as Record<string, unknown>;
+  const enabled = normalizeEnabledPlatforms(data[ENABLED_PLATFORMS_KEY]);
+  const matches = enabledPlatformMatches(enabled);
+
+  // 清掉旧注册（统一单 id 覆盖式重注册）
+  try {
+    await browser.scripting.unregisterContentScripts({ ids: [CONTENT_SCRIPT_ID] });
+  } catch {
+    // 尚未注册过，忽略
+  }
+
+  if (matches.length === 0) {
+    console.log('[background] 所有平台均已禁用注入');
+    return;
+  }
+
+  await browser.scripting.registerContentScripts([
+    {
+      id: CONTENT_SCRIPT_ID,
+      matches,
+      js: ['content-scripts/content.js'],
+      css: ['content-scripts/content.css'],
+      runAt: 'document_idle',
+      persistAcrossSessions: true,
+    },
+  ]);
+  console.log(`[background] 内容脚本已注册到 ${enabled.length} 个平台`);
+}
+
 /** 一次性迁移旧版 storage.local 题库到 IndexedDB */
 async function migrateLegacyBank(): Promise<void> {
   const flags = (await browser.storage.local.get(['bankMigrated', 'localQuestionBank'])) as Record<
@@ -212,10 +254,21 @@ export default defineBackground(() => {
   // SW 每次唤醒时确保默认设置存在（幂等）
   initializeSettings();
 
+  // F5：启动时同步内容脚本注册（幂等，persistAcrossSessions 已持久化，此处兜底）
+  void syncContentScriptRegistration().catch((err) => {
+    console.error('[background] 内容脚本注册失败:', err);
+  });
+
   // 开关状态变更 → 广播（popup 与内容脚本各自同步本地状态）
   browser.storage.onChanged.addListener((changes, namespace) => {
     if (namespace === 'sync' && changes.isEnabled) {
       broadcastStatus(changes.isEnabled.newValue !== false);
+    }
+    // F5：平台开关变化 → 重新注册内容脚本
+    if (namespace === 'sync' && changes[ENABLED_PLATFORMS_KEY]) {
+      void syncContentScriptRegistration().catch((err) => {
+        console.error('[background] 内容脚本重注册失败:', err);
+      });
     }
   });
 
