@@ -15,6 +15,7 @@ import { recognizeTextWithOCR, captureElementImage } from '../core/ocr';
 import { getSettings } from '../core/settings';
 import { overrideAntiCopyStyles, overrideAntiCopyEvents } from '../core/anti-copy';
 import { ToastController, type ToastHost, type ToastType } from '../core/toast';
+import { createPanel, type PanelData, type PanelHandle, type PanelActions } from '../core/panel';
 
 export default defineContentScript({
   matches: [
@@ -59,105 +60,49 @@ export default defineContentScript({
     const toast = new ToastController(toastHost);
 
     /**
-     * 注入解析框（DOM API 构建，防 XSS；先移除紧邻旧框避免重复）。
-     * 附带「保存到题库」操作，将本次答案写入本地题库（IndexedDB）。
+     * B2：Shadow DOM 侧边面板（替代追加式解析框）。
+     * 结果展示、保存/反馈操作全部在面板内完成，样式与目标站完全隔离。
      */
-    async function showExplanation(questionData: QuestionData, result: AnswerResult): Promise<void> {
-      const questionElement = questionData.element;
-      const existing = questionElement.nextElementSibling;
-      if (existing?.classList.contains('auto-answer-explanation-container')) {
-        existing.remove();
-      }
+    let panel: PanelHandle | null = null;
 
-      const container = document.createElement('div');
-      container.className = 'auto-answer-explanation-container';
-      if (result.lowConfidence) {
-        container.classList.add('auto-answer-explanation-container--low');
-      }
-
-      const indicator = document.createElement('div');
-      indicator.className = 'answer-indicator';
-      indicator.textContent = result.lowConfidence ? '?' : '!';
-
-      // A3 答案自校验：与选项不一致时显示"仅供参考"警告
-      if (result.lowConfidence) {
-        const warn = document.createElement('div');
-        warn.className = 'aa-low-warn';
-        warn.textContent = '⚠️ 答案与选项匹配度存疑，仅供参考';
-        container.appendChild(warn);
-      }
-
-      const strong = document.createElement('strong');
-      strong.textContent = '解析:';
-
-      container.append(
-        indicator,
-        strong,
-        document.createElement('br'),
-        document.createTextNode(result.explanation || ''),
-        document.createElement('br'),
-      );
-
-      const small = document.createElement('small');
-      const em = document.createElement('em');
-      em.textContent = `来源: ${result.source || '未知'} · 仅供学习参考，请遵守所在平台考试规则`;
-      small.appendChild(em);
-      container.appendChild(small);
-
-      // 「保存到题库」：沉淀有效答案供下次免 API 命中
-      const saveBtn = document.createElement('button');
-      saveBtn.type = 'button';
-      saveBtn.className = 'aa-save-btn';
-      saveBtn.textContent = '保存到题库';
-      saveBtn.addEventListener('click', async () => {
-        saveBtn.disabled = true;
-        saveBtn.textContent = '保存中…';
-        try {
+    function panelActionsFor(data: PanelData): PanelActions {
+      return {
+        onSave: async () => {
           const response = await send({
             type: 'SAVE_TO_BANK',
-            question: questionData.text,
-            answer: result.answer,
-            explanation: result.explanation,
+            question: data.question,
+            answer: data.answer,
+            explanation: data.explanation,
           });
           if (!response.success) throw new Error(response.error);
-          saveBtn.textContent = '已保存 ✓';
-          saveBtn.classList.add('aa-save-btn--done');
-        } catch (err) {
-          console.error('[content] 保存到题库失败:', err);
-          saveBtn.disabled = false;
-          saveBtn.textContent = '保存失败，点击重试';
-        }
-      });
-      container.appendChild(saveBtn);
-
-      // 「答案有误」：A2 学习闭环——计入错题本，可在题库管理页更正并复习
-      const wrongBtn = document.createElement('button');
-      wrongBtn.type = 'button';
-      wrongBtn.className = 'aa-save-btn aa-wrong-btn';
-      wrongBtn.textContent = '答案有误';
-      wrongBtn.addEventListener('click', async () => {
-        wrongBtn.disabled = true;
-        wrongBtn.textContent = '记录中…';
-        try {
+        },
+        onFeedbackWrong: async () => {
           const response = await send({
             type: 'SAVE_TO_BANK',
-            question: questionData.text,
-            answer: result.answer,
-            explanation: result.explanation,
+            question: data.question,
+            answer: data.answer,
+            explanation: data.explanation,
             feedback: 'wrong',
           });
           if (!response.success) throw new Error(response.error);
-          wrongBtn.textContent = '已记入错题本 ✓';
-          wrongBtn.classList.add('aa-save-btn--done');
-        } catch (err) {
-          console.error('[content] 记入错题本失败:', err);
-          wrongBtn.disabled = false;
-          wrongBtn.textContent = '记录失败，点击重试';
-        }
-      });
-      container.appendChild(wrongBtn);
+        },
+        onRerun: () => {
+          void processQuestion(true);
+        },
+      };
+    }
 
-      questionElement.parentNode?.insertBefore(container, questionElement.nextSibling);
+    function showResultPanel(questionData: QuestionData, result: AnswerResult, fromImage: boolean): void {
+      panel ??= createPanel();
+      const data: PanelData = {
+        question: questionData.text,
+        answer: result.answer,
+        explanation: result.explanation,
+        source: result.source,
+        lowConfidence: result.lowConfidence,
+        fromImage,
+      };
+      panel.show(data, panelActionsFor(data));
     }
 
     /**
@@ -201,7 +146,9 @@ export default defineContentScript({
 
     function clearAllOverlays(): void {
       document.querySelectorAll('.question-highlight').forEach((el) => el.classList.remove('question-highlight'));
+      // 兼容清理：旧版本注入的追加式解析框
       document.querySelectorAll('.auto-answer-explanation-container').forEach((el) => el.remove());
+      panel?.hide();
     }
 
     // ======================
@@ -313,7 +260,7 @@ export default defineContentScript({
 
         if (response.success) {
           const result = response.result;
-          showExplanation(questionData, result);
+          showResultPanel(questionData, result, !!imageDataUrl);
           highlightAnswer(questionData, result);
           if (manual) toast.show('已获取解析 ✓', 'success');
           notify({
@@ -409,11 +356,12 @@ export default defineContentScript({
     }
 
     // DOM 变化 → 防抖识别（动态加载的题目）
-    // 注意：过滤本扩展自身注入的节点（toast/解析框），否则会自我触发识别循环
+    // 注意：过滤本扩展自身注入的节点（toast/面板），否则会自我触发识别循环
     let recognitionTimeout: ReturnType<typeof setTimeout> | undefined;
     const isOwnNode = (node: Node): boolean =>
       node instanceof HTMLElement &&
       (node.classList.contains('auto-answer-toast') ||
+        node.id === 'aa-panel-host' ||
         node.classList.contains('auto-answer-explanation-container'));
     const observer = new MutationObserver((mutations) => {
       const hasExternalChange = mutations.some(

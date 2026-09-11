@@ -1,0 +1,335 @@
+/**
+ * B2：Shadow DOM 侧边面板（替代追加式解析框）。
+ * - 样式完全隔离：面板 DOM 与 CSS 都在 shadow root 内，免疫目标站样式冲突
+ * - 固定定位、可拖拽（表头拖动）、可折叠为小浮标
+ * - 单实例：重复 show 更新内容并重置按钮状态
+ *
+ * 本模块除 clampPosition 外均为 DOM 副作用，不纳入单测（拖拽夹取逻辑除外）。
+ */
+
+export interface PanelData {
+  question: string;
+  answer: string;
+  explanation: string;
+  source: string;
+  /** A3 自校验未通过 → 面板显示"仅供参考"警告 */
+  lowConfidence?: boolean;
+  /** 图片题（截图经视觉模型识别） */
+  fromImage?: boolean;
+}
+
+export interface PanelActions {
+  /** 保存到题库；失败请 throw，面板会显示失败并恢复按钮 */
+  onSave: () => Promise<void>;
+  /** 答案有误 → 记入错题本；失败请 throw */
+  onFeedbackWrong: () => Promise<void>;
+  /** 重新识别 */
+  onRerun: () => void;
+}
+
+export interface PanelHandle {
+  show(data: PanelData, actions: PanelActions): void;
+  hide(): void;
+  destroy(): void;
+}
+
+/** 将浮层坐标夹取到视口内（防拖出屏幕） */
+export function clampPosition(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  viewportW = window.innerWidth,
+  viewportH = window.innerHeight,
+): [number, number] {
+  const maxX = Math.max(0, viewportW - width);
+  const maxY = Math.max(0, viewportH - height);
+  return [Math.min(Math.max(0, x), maxX), Math.min(Math.max(0, y), maxY)];
+}
+
+const PANEL_CSS = `
+:host { all: initial; }
+* { box-sizing: border-box; font-family: -apple-system, 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+
+.aa-panel {
+  position: fixed;
+  top: 84px;
+  right: 16px;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  background: #ffffff;
+  border: 1px solid #dadce0;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.18);
+  z-index: 2147483647;
+  overflow: hidden;
+}
+.aa-panel--collapsed .aa-body { display: none; }
+.aa-panel--collapsed {
+  width: auto;
+  max-width: 240px;
+}
+
+.aa-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: linear-gradient(135deg, #4285f4, #3367d6);
+  color: #fff;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+.aa-title { font-size: 13px; font-weight: 600; flex: 1; }
+.aa-btn-icon {
+  width: 22px; height: 22px;
+  border: none; border-radius: 6px;
+  background: rgba(255,255,255,.2);
+  color: #fff; font-size: 13px; line-height: 1;
+  cursor: pointer; padding: 0;
+}
+.aa-btn-icon:hover { background: rgba(255,255,255,.35); }
+
+.aa-body { padding: 10px 12px 12px; }
+.aa-row { margin-bottom: 8px; }
+.aa-label { font-size: 11px; color: #80868b; display: block; margin-bottom: 2px; }
+.aa-question { font-size: 13px; line-height: 1.5; color: #202124; word-break: break-all; }
+.aa-answer {
+  font-size: 14px; font-weight: 700; color: #1b5e20;
+  background: #e8f5e9; border-radius: 6px; padding: 6px 8px;
+  word-break: break-all;
+}
+.aa-answer--low { background: #fff8e1; color: #b26a00; border: 1px solid #f9a825; }
+.aa-explain { font-size: 12px; line-height: 1.6; color: #3c4043; word-break: break-all; white-space: pre-wrap; }
+.aa-meta { font-size: 11px; color: #9aa0a6; margin-top: 6px; }
+
+.aa-warn {
+  font-size: 12px; font-weight: 600; color: #b26a00;
+  background: #fff8e1; border: 1px solid #f9a825; border-radius: 6px;
+  padding: 5px 8px; margin-bottom: 8px;
+}
+.aa-badge {
+  display: inline-block; font-size: 10px; color: #fff;
+  background: #9334e6; border-radius: 4px; padding: 1px 6px; margin-left: 6px;
+}
+
+.aa-ops { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.aa-op {
+  padding: 5px 10px; font-size: 12px;
+  border: 1px solid #dadce0; background: #fff; border-radius: 6px;
+  cursor: pointer; color: #3c4043;
+}
+.aa-op:hover:not(:disabled) { background: #f1f3f4; }
+.aa-op:disabled { cursor: default; opacity: .8; }
+.aa-op--primary { background: #4285f4; border-color: #4285f4; color: #fff; }
+.aa-op--primary:hover:not(:disabled) { background: #3b78e7; }
+.aa-op--warn { color: #c62828; border-color: #f2b8b5; }
+.aa-op--done { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+.aa-loading {
+  font-size: 13px; color: #3c4043; padding: 4px 0;
+}
+
+.aa-collapsed-label { font-size: 12px; padding: 6px 10px; display: none; }
+.aa-panel--collapsed .aa-collapsed-label { display: block; }
+.aa-panel--collapsed .aa-head { cursor: pointer; }
+`;
+
+/** 构建面板（单例）。返回句柄；destroy 后可重新 createPanel。 */
+export function createPanel(): PanelHandle {
+  let host: HTMLDivElement | null = null;
+  let root: ShadowRoot | null = null;
+  let panelEl: HTMLDivElement | null = null;
+  let collapsed = false;
+  let actions: PanelActions | null = null;
+  let data: PanelData | null = null;
+
+  function ensureDom(): void {
+    if (host) return;
+    host = document.createElement('div');
+    host.id = 'aa-panel-host';
+    root = host.attachShadow({ mode: 'open' });
+
+    const style = document.createElement('style');
+    style.textContent = PANEL_CSS;
+
+    panelEl = document.createElement('div');
+    panelEl.className = 'aa-panel';
+
+    const head = document.createElement('div');
+    head.className = 'aa-head';
+
+    const title = document.createElement('span');
+    title.className = 'aa-title';
+    title.textContent = '题库助手';
+
+    const collapseBtn = document.createElement('button');
+    collapseBtn.className = 'aa-btn-icon';
+    collapseBtn.type = 'button';
+    collapseBtn.textContent = '–';
+    collapseBtn.title = '折叠/展开';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'aa-btn-icon';
+    closeBtn.type = 'button';
+    closeBtn.textContent = '×';
+    closeBtn.title = '关闭';
+
+    head.append(title, collapseBtn, closeBtn);
+
+    const collapsedLabel = document.createElement('span');
+    collapsedLabel.className = 'aa-collapsed-label';
+    collapsedLabel.textContent = '题库助手（已折叠）';
+
+    const body = document.createElement('div');
+    body.className = 'aa-body';
+
+    panelEl.append(head, collapsedLabel, body);
+    root.append(style, panelEl);
+    document.body.appendChild(host);
+
+    // 折叠/展开
+    collapseBtn.addEventListener('click', () => {
+      collapsed = !collapsed;
+      panelEl!.classList.toggle('aa-panel--collapsed', collapsed);
+    });
+    // 折叠态点击表头展开
+    head.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      if (collapsed) {
+        collapsed = false;
+        panelEl!.classList.remove('aa-panel--collapsed');
+      }
+    });
+    // 关闭
+    closeBtn.addEventListener('click', () => hide());
+    // 拖拽（表头，忽略按钮点击）
+    head.addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      if (collapsed) return;
+      e.preventDefault();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const rect = host!.getBoundingClientRect();
+      const move = (ev: PointerEvent) => {
+        const [x, y] = clampPosition(
+          rect.left + ev.clientX - startX,
+          rect.top + ev.clientY - startY,
+          rect.width,
+          rect.height,
+        );
+        host!.style.left = `${x}px`;
+        host!.style.top = `${y}px`;
+        host!.style.right = 'auto';
+      };
+      const up = () => {
+        document.removeEventListener('pointermove', move);
+        document.removeEventListener('pointerup', up);
+      };
+      document.addEventListener('pointermove', move);
+      document.addEventListener('pointerup', up);
+    });
+  }
+
+  function clearBody(): HTMLElement {
+    const body = root!.querySelector('.aa-body') as HTMLElement;
+    body.textContent = '';
+    return body;
+  }
+
+  function row(label: string, className: string, text: string): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'aa-row';
+    const labelEl = document.createElement('span');
+    labelEl.className = 'aa-label';
+    labelEl.textContent = label;
+    const content = document.createElement('div');
+    content.className = className;
+    content.textContent = text;
+    wrap.append(labelEl, content);
+    return wrap;
+  }
+
+  function opButton(
+    label: string,
+    cls: string,
+    doneLabel: string,
+    handler: () => Promise<void>,
+  ): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `aa-op ${cls}`;
+    btn.textContent = label;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = '处理中…';
+      try {
+        await handler();
+        btn.textContent = doneLabel;
+        btn.classList.add('aa-op--done');
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = `${label}失败，点击重试`;
+        console.error('[panel] 操作失败:', err);
+      }
+    });
+    return btn;
+  }
+
+  function show(next: PanelData, nextActions: PanelActions): void {
+    ensureDom();
+    data = next;
+    actions = nextActions;
+    collapsed = false;
+    panelEl!.classList.remove('aa-panel--collapsed');
+
+    const body = clearBody();
+
+    if (next.lowConfidence) {
+      const warn = document.createElement('div');
+      warn.className = 'aa-warn';
+      warn.textContent = '⚠️ 答案与选项匹配度存疑，仅供参考';
+      body.appendChild(warn);
+    }
+
+    body.appendChild(row('题目', 'aa-question', next.question));
+    const answerRow = row('答案', 'aa-answer', next.answer);
+    if (next.lowConfidence) answerRow.querySelector('.aa-answer')?.classList.add('aa-answer--low');
+    body.appendChild(answerRow);
+    body.appendChild(row('解析', 'aa-explain', next.explanation || '（无解析）'));
+
+    const meta = document.createElement('div');
+    meta.className = 'aa-meta';
+    const metaText = `来源: ${next.source || '未知'}`;
+    meta.textContent = metaText;
+    if (next.fromImage) {
+      const badge = document.createElement('span');
+      badge.className = 'aa-badge';
+      badge.textContent = '视觉识别';
+      meta.appendChild(badge);
+    }
+    body.appendChild(meta);
+
+    const ops = document.createElement('div');
+    ops.className = 'aa-ops';
+    ops.append(
+      opButton('保存到题库', 'aa-op--primary', '已保存 ✓', nextActions.onSave),
+      opButton('答案有误', 'aa-op--warn', '已记入错题本 ✓', nextActions.onFeedbackWrong),
+      opButton('重新识别', '', '重新识别', async () => nextActions.onRerun()),
+    );
+    body.appendChild(ops);
+  }
+
+  function hide(): void {
+    host?.remove();
+    host = null;
+    root = null;
+    panelEl = null;
+  }
+
+  function destroy(): void {
+    hide();
+  }
+
+  return { show, hide, destroy };
+}
