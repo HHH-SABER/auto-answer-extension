@@ -38,5 +38,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: chrome-mv3-zip
+          # .output 为点开头的隐藏目录，v4 默认排除隐藏文件，必须显式开启
+          include-hidden-files: true
           path: .output/*.zip
           if-no-files-found: error
