@@ -2,7 +2,7 @@ import { browser } from 'wxt/browser';
 import type { AnswerResult, ExtensionMessage, RpcResult } from '../core/types';
 import { getSettings, initializeSettings } from '../core/settings';
 import { saveToBank, findInBank } from '../core/question-bank';
-import { fetchAnswerWithRetry, fetchAnswerWithStream } from '../core/providers';
+import { fetchAnswerWithStream } from '../core/providers';
 import { notify, broadcastToTabs } from '../core/messaging';
 import { AnswerCache, CACHE_STORAGE_KEY, type CacheEntry } from '../core/answer-cache';
 import { checkAnswerConsistency } from '../core/answer-check';

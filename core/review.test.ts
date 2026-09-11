@@ -15,30 +15,25 @@ describe('reviewDueAt', () => {
   });
 
   it('首次记录（stage 0）→ 基线 + 1 天', () => {
-    const due = reviewDueAt({ timestamp: new Date(T0).toISOString() }, T0)!;
+    const due = reviewDueAt({ timestamp: new Date(T0).toISOString() })!;
     expect(due).toBe(T0 + 1 * DAY_MS);
   });
 
   it('有 lastReviewedAt 时以它为基线', () => {
-    const due = reviewDueAt(
-      {
-        timestamp: new Date(T0).toISOString(),
-        lastReviewedAt: new Date(T0 + 3 * DAY_MS).toISOString(),
-        reviewStage: 2, // 4 天
-      },
-      T0,
-    )!;
+    const due = reviewDueAt({
+      timestamp: new Date(T0).toISOString(),
+      lastReviewedAt: new Date(T0 + 3 * DAY_MS).toISOString(),
+      reviewStage: 2, // 4 天
+    })!;
     expect(due).toBe(T0 + 3 * DAY_MS + 4 * DAY_MS);
   });
 
   it('阶段越界（全部轮次完成）→ null', () => {
-    expect(
-      reviewDueAt({ timestamp: new Date(T0).toISOString(), reviewStage: 5 }, T0),
-    ).toBeNull();
+    expect(reviewDueAt({ timestamp: new Date(T0).toISOString(), reviewStage: 5 })).toBeNull();
   });
 
   it('无效基线时间 → null', () => {
-    expect(reviewDueAt({ timestamp: 'not-a-date' }, T0)).toBeNull();
+    expect(reviewDueAt({ timestamp: 'not-a-date' })).toBeNull();
   });
 });
 

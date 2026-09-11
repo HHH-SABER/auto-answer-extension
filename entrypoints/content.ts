@@ -14,7 +14,7 @@ import { cleanText, extractOptionLetter, stripOptionPrefix, normalizeForCompare,
 import { recognizeTextWithOCR, captureElementImage } from '../core/ocr';
 import { getSettings } from '../core/settings';
 import { overrideAntiCopyStyles, overrideAntiCopyEvents } from '../core/anti-copy';
-import { ToastController, type ToastHost, type ToastType } from '../core/toast';
+import { ToastController, type ToastType } from '../core/toast';
 import { createPanel, type PanelData, type PanelHandle, type PanelActions } from '../core/panel';
 
 export default defineContentScript({

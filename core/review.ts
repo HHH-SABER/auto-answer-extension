@@ -17,7 +17,7 @@ export interface ReviewableEntry {
 }
 
 /** 下次复习到期时间戳；已完成全部轮次或无有效基线时间时返回 null */
-export function reviewDueAt(entry: ReviewableEntry, now = Date.now()): number | null {
+export function reviewDueAt(entry: ReviewableEntry): number | null {
   const stage = entry.reviewStage ?? 0;
   if (stage < 0 || stage >= REVIEW_INTERVAL_DAYS.length) return null; // 已完成全部轮次
   const base = entry.lastReviewedAt ?? entry.timestamp;
@@ -30,7 +30,7 @@ export function reviewDueAt(entry: ReviewableEntry, now = Date.now()): number | 
 
 /** 是否已到期待复习 */
 export function isReviewDue(entry: ReviewableEntry, now = Date.now()): boolean {
-  const due = reviewDueAt(entry, now);
+  const due = reviewDueAt(entry);
   return due !== null && now >= due;
 }
 

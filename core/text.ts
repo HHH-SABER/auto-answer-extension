@@ -11,6 +11,7 @@ export function cleanText(text: string): string {
   if (!text) return text;
 
   // 1. 移除控制字符（保留换行符、制表符）
+  // eslint-disable-next-line no-control-regex -- 控制字符清洗正是本函数职责
   text = text.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
 
   // 2. 移除无法解码的替换字符、零宽字符与私有区字符（雨课堂乱码占位）

@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: TypeScript 编译检查
+        run: npm run compile
+
+      - name: 单元/集成测试
+        run: npm test
+
+      - name: 构建
+        run: npm run build
+
+      - name: 打包 zip 并上传产物
+        run: npm run zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chrome-mv3-zip
+          path: .output/*.zip
+          if-no-files-found: error

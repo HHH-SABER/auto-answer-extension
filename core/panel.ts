@@ -147,8 +147,6 @@ export function createPanel(): PanelHandle {
   let root: ShadowRoot | null = null;
   let panelEl: HTMLDivElement | null = null;
   let collapsed = false;
-  let actions: PanelActions | null = null;
-  let data: PanelData | null = null;
   /** E1：流式渲染容器（存在表示处于流式态） */
   let streamEls: { answer: HTMLElement; explanation: HTMLElement } | null = null;
 
@@ -286,8 +284,6 @@ export function createPanel(): PanelHandle {
 
   function show(next: PanelData, nextActions: PanelActions): void {
     ensureDom();
-    data = next;
-    actions = nextActions;
     collapsed = false;
     streamEls = null;
     panelEl!.classList.remove('aa-panel--collapsed');
@@ -335,8 +331,6 @@ export function createPanel(): PanelHandle {
 
   function showStreaming(question: string, opts?: { fromImage?: boolean }): void {
     ensureDom();
-    data = null;
-    actions = null;
     collapsed = false;
     panelEl!.classList.remove('aa-panel--collapsed');
 
