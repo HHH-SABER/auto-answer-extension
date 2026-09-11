@@ -25,13 +25,14 @@ jobs:
       - name: TypeScript 编译检查
         run: npm run compile
 
-      - name: 单元/集成测试
-        run: npm test
-
+      # build 必须先于 test：tests/build.test.ts 断言依赖 .output 产物
       - name: 构建
         run: npm run build
 
-      - name: 打包 zip 并上传产物
+      - name: 单元/集成测试（含构建产物安全断言）
+        run: npm test
+
+      - name: 打包 zip
         run: npm run zip
 
       - uses: actions/upload-artifact@v4

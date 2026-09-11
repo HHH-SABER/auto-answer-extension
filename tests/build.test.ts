@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -10,7 +10,11 @@ const manifestPath = resolve(import.meta.dirname, '../.output/chrome-mv3/manifes
 const manifestExists = existsSync(manifestPath);
 
 describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, any>;
+  // 注意：describe 回调在收集期即执行，不能在此顶层直接读文件（CI 全新环境无产物）
+  let manifest: Record<string, any>;
+  beforeAll(() => {
+    manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, any>;
+  });
 
   it('内容脚本为运行时注册（F5 平台 opt-in），manifest 无静态 content_scripts', () => {
     // F5 后注入由 chrome.scripting.registerContentScripts 动态管理
