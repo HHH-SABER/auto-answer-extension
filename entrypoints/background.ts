@@ -4,10 +4,11 @@ import { getSettings, initializeSettings } from '../core/settings';
 import { saveToBank, findInBank } from '../core/question-bank';
 import { fetchAnswerWithRetry } from '../core/providers';
 import { notify, broadcastToTabs } from '../core/messaging';
+import { AnswerCache, CACHE_STORAGE_KEY, type CacheEntry } from '../core/answer-cache';
 
 /**
  * Background：单一答案管线 + 消息路由。
- * 管线：本地题库（IndexedDB） → LLM API（带指数退避重试）。
+ * 管线：答案缓存（TTL） → 本地题库（IndexedDB） → LLM API（带指数退避重试，成功后写缓存）。
  * 限流状态保存在 storage.session，跨 Service Worker 重启存活（替代旧版内存静态变量）。
  */
 
@@ -42,13 +43,29 @@ async function releaseLock(): Promise<void> {
   });
 }
 
-/** 答案管线：题库 → API */
+/** 答案缓存（chrome.storage.local 持久化，跨 SW 重启存活） */
+const answerCache = new AnswerCache({
+  load: async () => {
+    const data = (await browser.storage.local.get(CACHE_STORAGE_KEY)) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    return (data[CACHE_STORAGE_KEY] as Record<string, CacheEntry>) ?? {};
+  },
+  save: (map) => browser.storage.local.set({ [CACHE_STORAGE_KEY]: map }),
+});
+
+/** 答案管线：答案缓存 → 本地题库 → API（成功后写缓存） */
 async function resolveAnswer(question: string, options: string[]): Promise<AnswerResult> {
   if (!question || question.trim().length < 3) throw new Error('问题无效或太短');
 
+  // 1. 同题答案缓存（TTL 7 天，重复题目零 API 开销）
+  const cached = await answerCache.get(question);
+  if (cached) return cached;
+
   const settings = await getSettings();
 
-  // 1. 本地题库（IndexedDB，相似度匹配）
+  // 2. 本地题库（IndexedDB，相似度匹配）
   if (settings.enableLocalDB) {
     const bankMatch = await findInBank(question);
     if (bankMatch) {
@@ -61,12 +78,21 @@ async function resolveAnswer(question: string, options: string[]): Promise<Answe
     }
   }
 
-  // 2. LLM API
+  // 3. LLM API
   if (!settings.useThirdPartyAPI) throw new Error('未启用第三方API解析，请在设置中开启');
   if (!settings.apiKey) throw new Error('API密钥未配置，请在设置中填写');
 
   const result = await fetchAnswerWithRetry(settings, question, options);
-  return { answer: result.answer, explanation: result.explanation, source: result.source };
+  const answerResult: AnswerResult = {
+    answer: result.answer,
+    explanation: result.explanation,
+    source: result.source,
+  };
+  // 写缓存失败不影响主流程
+  answerCache.set(question, answerResult).catch((err) => {
+    console.warn('[background] 写入答案缓存失败:', err);
+  });
+  return answerResult;
 }
 
 async function handleGetAnswer(

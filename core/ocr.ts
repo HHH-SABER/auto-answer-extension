@@ -4,6 +4,7 @@
  * 该模块仅作为 DOM 提取失败后的兜底，P2 计划迁移到 offscreen document 并改用多模态模型。
  */
 import { browser } from 'wxt/browser';
+import { toGrayscale, adaptiveThreshold, medianFilter3 } from './threshold';
 
 declare global {
   interface Window {
@@ -33,105 +34,29 @@ async function loadHtml2Canvas(): Promise<void> {
   await loadScript(browser.runtime.getURL('/libs/html2canvas.min.js'));
 }
 
-/** 图像预处理：灰度化 → 自适应二值化 → 中值滤波 → 锐化 */
+/** 图像预处理：灰度化 → 积分图自适应二值化 → 中值滤波（纯函数见 core/threshold.ts） */
 export function preprocessImage(canvas: HTMLCanvasElement): HTMLCanvasElement {
   const ctx = canvas.getContext('2d')!;
   const width = canvas.width;
   const height = canvas.height;
-  const imageData = ctx.getImageData(0, 0, width, height);
-  const data = imageData.data;
+  const rgba = ctx.getImageData(0, 0, width, height).data;
 
-  // 1. 灰度化
-  for (let i = 0; i < data.length; i += 4) {
-    const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    data[i] = gray;
-    data[i + 1] = gray;
-    data[i + 2] = gray;
+  const gray = toGrayscale(rgba, width, height);
+  const binary = adaptiveThreshold(gray, width, height, 21, 10);
+  const filtered = medianFilter3(binary, width, height);
+  // 注：旧版的"锐化"步骤作用在 0/255 二值图上无实际效果，已移除
+
+  const output = ctx.createImageData(width, height);
+  const d = output.data;
+  for (let p = 0, i = 0; p < filtered.length; p++, i += 4) {
+    const v = filtered[p];
+    d[i] = v; // R
+    d[i + 1] = v; // G
+    d[i + 2] = v; // B
+    d[i + 3] = 255; // A
   }
-
-  // 2. 自适应阈值二值化
-  const blockSize = 21;
-  const C = 10;
-  const binaryData = new Uint8ClampedArray(data.length);
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let sum = 0;
-      let count = 0;
-      const half = Math.floor(blockSize / 2);
-      for (let ky = -half; ky <= half; ky++) {
-        for (let kx = -half; kx <= half; kx++) {
-          const nx = x + kx;
-          const ny = y + ky;
-          if (nx >= 0 && nx < width && ny >= 0 && ny < height) {
-            const idx = (ny * width + nx) * 4;
-            sum += data[idx];
-            count++;
-          }
-        }
-      }
-      const threshold = sum / count - C;
-      const idx = (y * width + x) * 4;
-      const value = data[idx] > threshold ? 255 : 0;
-      binaryData[idx] = value;
-      binaryData[idx + 1] = value;
-      binaryData[idx + 2] = value;
-      binaryData[idx + 3] = data[idx + 3];
-    }
-  }
-
-  // 3. 中值滤波 (3x3)
-  const filteredData = new Uint8ClampedArray(binaryData.length);
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      const neighbors: number[] = [];
-      for (let ky = -1; ky <= 1; ky++) {
-        for (let kx = -1; kx <= 1; kx++) {
-          const idx = ((y + ky) * width + (x + kx)) * 4;
-          neighbors.push(binaryData[idx]);
-        }
-      }
-      neighbors.sort((a, b) => a - b);
-      const median = neighbors[Math.floor(neighbors.length / 2)];
-      const idx = (y * width + x) * 4;
-      filteredData[idx] = median;
-      filteredData[idx + 1] = median;
-      filteredData[idx + 2] = median;
-      filteredData[idx + 3] = binaryData[idx + 3];
-    }
-  }
-
-  // 4. 锐化
-  const sharpenedData = new Uint8ClampedArray(filteredData.length);
-  const kernel = [
-    [-1, -1, -1],
-    [-1, 9, -1],
-    [-1, -1, -1],
-  ];
-  for (let y = 1; y < height - 1; y++) {
-    for (let x = 1; x < width - 1; x++) {
-      let sum = 0;
-      for (let ky = -1; ky <= 1; ky++) {
-        for (let kx = -1; kx <= 1; kx++) {
-          const idx = ((y + ky) * width + (x + kx)) * 4;
-          sum += filteredData[idx] * kernel[ky + 1][kx + 1];
-        }
-      }
-      const idx = (y * width + x) * 4;
-      const value = Math.max(0, Math.min(255, sum));
-      sharpenedData[idx] = value;
-      sharpenedData[idx + 1] = value;
-      sharpenedData[idx + 2] = value;
-      sharpenedData[idx + 3] = filteredData[idx + 3];
-    }
-  }
-
-  const processedCanvas = document.createElement('canvas');
-  processedCanvas.width = width;
-  processedCanvas.height = height;
-  const processedCtx = processedCanvas.getContext('2d')!;
-  processedCtx.putImageData(new ImageData(sharpenedData, width, height), 0, 0);
-  return processedCanvas;
+  ctx.putImageData(output, 0, 0);
+  return canvas;
 }
 
 /** 对元素截图并 OCR，返回识别文本（失败返回空字符串） */

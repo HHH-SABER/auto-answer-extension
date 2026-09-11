@@ -1,6 +1,6 @@
 {
   "name": "auto-answer-extension",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "智能题库助手 - 自动识别题目，提供答案和解析（学习辅助工具）",
   "private": true,
   "type": "module",
@@ -10,6 +10,7 @@
     "zip": "wxt zip",
     "compile": "tsc --noEmit",
     "test": "vitest run",
+    "bench": "vitest bench --run",
     "postinstall": "wxt prepare"
   },
   "dependencies": {

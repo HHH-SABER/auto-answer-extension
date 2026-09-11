@@ -37,8 +37,12 @@ export default defineContentScript({
     // 页面 UI
     // ======================
 
-    /** 注入解析框（DOM API 构建，防 XSS；先移除紧邻旧框避免重复） */
-    function showExplanation(questionElement: Element, explanation: string, source: string): void {
+    /**
+     * 注入解析框（DOM API 构建，防 XSS；先移除紧邻旧框避免重复）。
+     * 附带「保存到题库」操作，将本次答案写入本地题库（IndexedDB）。
+     */
+    async function showExplanation(questionData: QuestionData, result: AnswerResult): Promise<void> {
+      const questionElement = questionData.element;
       const existing = questionElement.nextElementSibling;
       if (existing?.classList.contains('auto-answer-explanation-container')) {
         existing.remove();
@@ -58,15 +62,41 @@ export default defineContentScript({
         indicator,
         strong,
         document.createElement('br'),
-        document.createTextNode(explanation || ''),
+        document.createTextNode(result.explanation || ''),
         document.createElement('br'),
       );
 
       const small = document.createElement('small');
       const em = document.createElement('em');
-      em.textContent = `来源: ${source || '未知'}`;
+      em.textContent = `来源: ${result.source || '未知'}`;
       small.appendChild(em);
       container.appendChild(small);
+
+      // 「保存到题库」：打通后台 SAVE_TO_BANK 通道，沉淀有效答案供下次免 API 命中
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'aa-save-btn';
+      saveBtn.textContent = '保存到题库';
+      saveBtn.addEventListener('click', async () => {
+        saveBtn.disabled = true;
+        saveBtn.textContent = '保存中…';
+        try {
+          const response = await send({
+            type: 'SAVE_TO_BANK',
+            question: questionData.text,
+            answer: result.answer,
+            explanation: result.explanation,
+          });
+          if (!response.success) throw new Error(response.error);
+          saveBtn.textContent = '已保存 ✓';
+          saveBtn.classList.add('aa-save-btn--done');
+        } catch (err) {
+          console.error('[content] 保存到题库失败:', err);
+          saveBtn.disabled = false;
+          saveBtn.textContent = '保存失败，点击重试';
+        }
+      });
+      container.appendChild(saveBtn);
 
       questionElement.parentNode?.insertBefore(container, questionElement.nextSibling);
     }
@@ -187,7 +217,7 @@ export default defineContentScript({
 
         if (response.success) {
           const result = response.result;
-          showExplanation(questionData.element, result.explanation, result.source);
+          showExplanation(questionData, result);
           highlightAnswer(questionData, result);
           notify({
             type: 'ANSWER_FOUND',
