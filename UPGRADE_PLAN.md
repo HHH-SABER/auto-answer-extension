@@ -84,9 +84,9 @@
 
 | # | 内容 | 工作量 |
 |---|---|---|
+| ~~C1~~ | ✅ WXT 0.19 → 0.21.4 已完成（2026-09-11，连同 Vitest 4 升级） | — |
+| ~~C2~~ | ✅ ESLint 9 + GitHub Actions CI 已完成（2026-09-11，lint+compile+test+build+zip 门禁） | — |
 | B3 | 平台适配器框架（每平台一模块，启发式降为兜底） | 2-3 天 |
-| C1 | WXT 0.19.29 → 0.21.x | 0.5-1 天（便宜，可随时提前） |
-| C2 | ESLint + GitHub Actions CI（compile+test+build 门禁） | 1 天 |
 | C3 | Firefox 构建（`-b firefox`）评估与适配 | 0.5-3 天 |
 | D2 | 同页多题批量合并 + 分级模型（qwen-plus 优先，低置信升 max） | 2 天 |
 | D3 | OCR 迁移 offscreen document（若 A1 后仍保留本地兜底） | 2 天 |

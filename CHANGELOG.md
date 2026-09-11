@@ -5,6 +5,19 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布] - 2026-09-11
+
+### 工程化（UPGRADE_PLAN C1/C2）
+
+#### 变更
+- **C1 工具链升级**：wxt 0.19.13 → 0.21.4；vitest 2.x → 4.x（对齐 wxt 0.21 的 vite ≥6 peer 要求）；补 `@types/node` 直接依赖；`npm audit` 漏洞清零（tar/giget 传递链）。
+- wxt 0.21 生成的 tsconfig 启用 `noUncheckedIndexedAccess`：为热路径循环与正则匹配等可证在界的索引访问添加非空断言；popup 重新识别的 tab 窄化改为安全判空；构建断言测试 `__dirname` → `import.meta.dirname`。
+- **C2 ESLint + CI**：ESLint 9 平面配置（typescript-eslint recommended），新增 `npm run lint`；`.github/workflows/ci.yml` 门禁（lint → compile → test → build → zip，Node 22，上传 zip 产物）。
+- 死代码清理：panel 只写不读状态、`reviewDueAt` 死参数 `now`（公共签名收敛）、background/content 死导入、测试死导入。
+
+#### 验证
+- tsc 0 错误 / ESLint 0 错误 / 123 用例全通过 / wxt build 成功 / bench 正常。
+
 ## [1.8.0] - 2026-09-11
 
 ### 阶段三（末）：F5 内容脚本注入 opt-in（平台管理）
