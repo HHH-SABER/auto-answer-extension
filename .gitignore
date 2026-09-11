@@ -1,0 +1,17 @@
+# dependencies
+node_modules/
+
+# build output
+.output/
+.wxt/
+stats.html
+stats-*.json
+*.zip
+
+# logs
+*.log
+
+# editor / tooling
+.vscode/
+.DS_Store
+Thumbs.db

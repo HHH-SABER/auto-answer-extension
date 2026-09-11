@@ -1,0 +1,181 @@
+import { browser } from 'wxt/browser';
+import type { AnswerResult, ExtensionMessage, RpcResult } from '../core/types';
+import { getSettings, initializeSettings } from '../core/settings';
+import { saveToBank, findInBank } from '../core/question-bank';
+import { fetchAnswerWithRetry } from '../core/providers';
+import { notify, broadcastToTabs } from '../core/messaging';
+
+/**
+ * Background：单一答案管线 + 消息路由。
+ * 管线：本地题库（IndexedDB） → LLM API（带指数退避重试）。
+ * 限流状态保存在 storage.session，跨 Service Worker 重启存活（替代旧版内存静态变量）。
+ */
+
+const REQUEST_COOLDOWN_MS = 3000;
+const LOCK_KEY = 'answerRequestLock';
+
+interface LockState {
+  processing: boolean;
+  lastRequest: number;
+}
+
+async function acquireLock(): Promise<string | null> {
+  const data = (await browser.storage.session.get(LOCK_KEY)) as Record<string, LockState>;
+  const state = data[LOCK_KEY];
+  const now = Date.now();
+
+  if (state?.processing) return '请求处理中，请稍后再试';
+  if (state?.lastRequest && now - state.lastRequest < REQUEST_COOLDOWN_MS) {
+    const wait = Math.ceil((REQUEST_COOLDOWN_MS - (now - state.lastRequest)) / 1000);
+    return `请求太频繁，请等待 ${wait} 秒后再试`;
+  }
+
+  await browser.storage.session.set({ [LOCK_KEY]: { processing: true, lastRequest: now } });
+  return null;
+}
+
+async function releaseLock(): Promise<void> {
+  const data = (await browser.storage.session.get(LOCK_KEY)) as Record<string, LockState>;
+  const state = data[LOCK_KEY];
+  await browser.storage.session.set({
+    [LOCK_KEY]: { processing: false, lastRequest: state?.lastRequest ?? Date.now() },
+  });
+}
+
+/** 答案管线：题库 → API */
+async function resolveAnswer(question: string, options: string[]): Promise<AnswerResult> {
+  if (!question || question.trim().length < 3) throw new Error('问题无效或太短');
+
+  const settings = await getSettings();
+
+  // 1. 本地题库（IndexedDB，相似度匹配）
+  if (settings.enableLocalDB) {
+    const bankMatch = await findInBank(question);
+    if (bankMatch) {
+      return {
+        answer: bankMatch.answer,
+        explanation: bankMatch.explanation || '（本地题库命中，无解析）',
+        source: '本地题库',
+        confidence: bankMatch.confidence,
+      };
+    }
+  }
+
+  // 2. LLM API
+  if (!settings.useThirdPartyAPI) throw new Error('未启用第三方API解析，请在设置中开启');
+  if (!settings.apiKey) throw new Error('API密钥未配置，请在设置中填写');
+
+  const result = await fetchAnswerWithRetry(settings, question, options);
+  return { answer: result.answer, explanation: result.explanation, source: result.source };
+}
+
+async function handleGetAnswer(
+  message: Extract<ExtensionMessage, { type: 'GET_ANSWER' }>,
+): Promise<RpcResult<AnswerResult>> {
+  const lockError = await acquireLock();
+  if (lockError) return { success: false, error: lockError };
+
+  try {
+    const result = await resolveAnswer(message.question, message.options ?? []);
+    return { success: true, result };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    await releaseLock();
+  }
+}
+
+async function handleSaveToBank(
+  message: Extract<ExtensionMessage, { type: 'SAVE_TO_BANK' }>,
+): Promise<RpcResult<true>> {
+  try {
+    await saveToBank(message.question, message.answer, message.explanation ?? '');
+    return { success: true, result: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function getEnabledStatus(): Promise<{ enabled: boolean }> {
+  const data = (await browser.storage.sync.get('isEnabled')) as Record<string, unknown>;
+  return { enabled: data.isEnabled !== false };
+}
+
+async function handleToggle(enabled: boolean): Promise<RpcResult<true>> {
+  await browser.storage.sync.set({ isEnabled: enabled });
+  // storage.onChanged 监听器负责广播
+  return { success: true, result: true };
+}
+
+/** 广播开关状态到 popup 与所有标签页内容脚本 */
+async function broadcastStatus(enabled: boolean): Promise<void> {
+  notify({ type: 'STATUS_CHANGED', enabled });
+  await broadcastToTabs({ type: 'STATUS_CHANGED', enabled });
+}
+
+/** 一次性迁移旧版 storage.local 题库到 IndexedDB */
+async function migrateLegacyBank(): Promise<void> {
+  const flags = (await browser.storage.local.get(['bankMigrated', 'localQuestionBank'])) as Record<
+    string,
+    unknown
+  >;
+  if (flags.bankMigrated || !flags.localQuestionBank) return;
+
+  const legacy = flags.localQuestionBank as Record<
+    string,
+    { answer?: string; explanation?: string; source?: string }
+  >;
+  let count = 0;
+  for (const [question, entry] of Object.entries(legacy)) {
+    if (!entry?.answer) continue;
+    try {
+      await saveToBank(question, entry.answer, entry.explanation ?? '', entry.source ?? '本地题库');
+      count++;
+    } catch {
+      // 跳过无效条目
+    }
+  }
+  await browser.storage.local.set({ bankMigrated: true });
+  console.log(`[background] 已迁移 ${count} 条旧题库记录到 IndexedDB`);
+}
+
+export default defineBackground(() => {
+  console.log('[background] 后台服务已启动');
+
+  // 安装/更新时初始化
+  browser.runtime.onInstalled.addListener((details) => {
+    if (details.reason === 'install') {
+      browser.runtime.openOptionsPage();
+    }
+    initializeSettings();
+    migrateLegacyBank();
+  });
+
+  // SW 每次唤醒时确保默认设置存在（幂等）
+  initializeSettings();
+
+  // 开关状态变更 → 广播（popup 与内容脚本各自同步本地状态）
+  browser.storage.onChanged.addListener((changes, namespace) => {
+    if (namespace === 'sync' && changes.isEnabled) {
+      broadcastStatus(changes.isEnabled.newValue !== false);
+    }
+  });
+
+  // 消息路由（webextension-polyfill：直接返回 Promise 作为响应）
+  browser.runtime.onMessage.addListener((raw: unknown) => {
+    const message = raw as ExtensionMessage | null | undefined;
+    switch (message?.type) {
+      case 'GET_ANSWER':
+        return handleGetAnswer(message);
+      case 'SAVE_TO_BANK':
+        return handleSaveToBank(message);
+      case 'GET_STATUS':
+        return getEnabledStatus();
+      case 'TOGGLE_EXTENSION':
+        return handleToggle(message.enabled);
+      default:
+        // 非本上下文处理的消息，交由其他监听器
+        return undefined;
+    }
+  });
+});

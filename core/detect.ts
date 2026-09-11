@@ -1,0 +1,731 @@
+/**
+ * 题目/选项 DOM 检测（仅内容脚本上下文使用）。
+ * 策略：预定义选择器优先 → 启发式评分兜底。
+ */
+
+export interface DetectedOption {
+  element: Element;
+  text: string;
+}
+
+export interface QuestionData {
+  element: Element;
+  text: string;
+  options: DetectedOption[];
+}
+
+// ======================
+// 配置
+// ======================
+
+/** 目标学习平台域名（与 wxt.config.ts 的 matches 保持一致，作为纵深防御） */
+const LEARNING_PLATFORM_DOMAINS = [
+  'yuketang.cn',
+  'yuketang.com',
+  'rainclassroom.cn',
+  'rainclassroom.com',
+  'xuetangx.com',
+  'zhihuishu.com',
+  'icourse163.org',
+];
+
+export function isSupportedLearningPage(): boolean {
+  const url = window.location.href;
+  return LEARNING_PLATFORM_DOMAINS.some((domain) => url.includes(domain));
+}
+
+const QUESTION_KEYWORDS = [
+  '问题', '题目', 'question', 'problem', 'exam', 'test', 'quiz', '考察', '下列', '以下',
+  '选择', '答案', '正确', '错误', '单选', '多选', '填空', '判断', '匹配', '排序',
+];
+
+const OPTION_KEYWORDS = [
+  '选项', '选择', 'choice', 'option', 'answer', 'A.', 'B.', 'C.', 'D.', 'a.', 'b.', 'c.', 'd.',
+];
+
+const questionSelectors = [
+  '.question-container .question-title',
+  '.exam-question .title',
+  '.quiz-question .content',
+  '.question-bank-item .question-text',
+  '.test-question .text',
+  '.topic-content .question',
+  '.subject-content .title',
+  '.problem-description',
+  '.question-body',
+  '.question-title',
+  '.problem-title',
+  '.exercise-title',
+  '.question',
+  '.problem',
+  '.exam-question-text',
+  '.quiz-question-text',
+  '.test-question-text',
+  '.assessment-question-text',
+  '.question-stem',
+  '.question-content',
+  '.zhihu-question .QuestionHeader-title',
+  '.exam-detail .question-content',
+  '.question-area .title',
+  '.quiz-container .question',
+  '.tk-main .title',
+  '.wenjuanxing .question-title',
+  '.kaoshiwang .question-content',
+  '.xuetangx-question .title',
+  '.icourse-question .content',
+  '.zhixuewang-question .question-text',
+  '#main .question-text',
+  '.current-question .content',
+  '.exercise-content .question',
+  '.topic-detail .question',
+  '.question-main',
+  '.question-wrapper',
+  '.question-main-content',
+  '.question-detail-content',
+  '.question-content-area',
+  '.exercise-question-content',
+  '.exam-question-content',
+  '.quiz-question-content',
+  '.practice-question-content',
+  '.knowledge-point-question',
+  '.assessment-question',
+  '.exam-paper-question',
+  '.question-stem-content',
+  '.question-description',
+  '.exam-item .question',
+  '.current-question .question-text',
+  '.question-text-container',
+  '.yt-question-main',
+  '.yt-question-stem',
+  '.yt-question-content',
+  '.yt-exam-question',
+  '.yt-practice-question',
+  '.yt-assessment-question',
+  '.yt-quiz-question',
+  '.yt-exam-item .yt-question',
+  '.yt-stem-content',
+  '.yt-question-description',
+  '[class*="yt-question"]',
+  '[class*="question-stem"]',
+  '[class*="stem-content"]',
+  '[class*="question-main"]',
+  '[class*="question-description"]',
+  '.question-card .question-text',
+  '.question-item .content',
+  '.question-block .text',
+  '.question-section .title',
+  '.question-panel .content',
+  '.question-modal .title',
+  '.question-page .content',
+  '.question-sheet .text',
+  '.question-book .content',
+  '[class*="question"]',
+  '[class*="problem"]',
+  '[class*="stem"]',
+  '[class*="topic"]',
+  '[class*="subject"]',
+  '[class*="exam"]',
+  '[class*="test"]',
+  '[class*="quiz"]',
+  '[class*="assessment"]',
+  '[class*="exercise"]',
+  '[class*="question"][class*="title"]',
+  '[class*="question"][class*="content"]',
+  '[class*="question"][class*="text"]',
+  '[class*="problem"][class*="content"]',
+  '[class*="problem"][class*="text"]',
+  '[class*="topic"][class*="text"]',
+  '[class*="subject"][class*="text"]',
+  '[class*="exam"][class*="text"]',
+  '[class*="test"][class*="text"]',
+  '[class*="quiz"][class*="text"]',
+  '[data-role="question"]',
+  '[data-type="question"]',
+  '[data-question-id]',
+  '[data-problem-id]',
+  '[data-topic-id]',
+  '[data-subject-id]',
+  '[data-exam-id]',
+  '[data-test-id]',
+  '[data-quiz-id]',
+  '[data-assessment-id]',
+  '[data-exercise-id]',
+  '[id*="question"]',
+  '[id*="problem"]',
+  '[id*="topic"]',
+  '[id*="subject"]',
+  '[id*="exam"]',
+  '[id*="test"]',
+  '[id*="quiz"]',
+  '[id*="assessment"]',
+  '[id*="exercise"]',
+  '[aria-label*="question"]',
+  '[aria-label*="problem"]',
+  '[aria-label*="topic"]',
+  '[aria-label*="subject"]',
+  '[aria-label*="exam"]',
+  '[aria-label*="test"]',
+  '[aria-label*="quiz"]',
+  '[aria-labelledby*="question"]',
+  '[aria-labelledby*="problem"]',
+  '[aria-labelledby*="topic"]',
+  '[aria-labelledby*="subject"]',
+  '[aria-labelledby*="exam"]',
+  '[aria-labelledby*="test"]',
+  '[aria-labelledby*="quiz"]',
+  'table tr td.question-column',
+  'table tr th.question-header',
+  '.question-table .question-cell',
+  'ul.question-list li.question-item .content',
+  'ol.question-list li.question-item .content',
+  '.question-list .question',
+  '.problem-list .problem',
+  '.question-content',
+  '.question-text',
+  '.topic-content',
+  '.subject-content',
+  '.problem-content',
+  '.exam-content',
+  '.test-content',
+  '.quiz-content',
+  '.assessment-content',
+  '.exercise-content',
+];
+
+const optionSelectors = [
+  '.options-container .option',
+  '.exam-question .choice',
+  '.quiz-options .option',
+  '.question-bank-item .answer-option',
+  '.test-question .choice-item',
+  '.options .option',
+  '.choices .choice',
+  '.answer-options .answer-option',
+  '.multiple-choice-options .option',
+  '.single-choice-options .option',
+  '.true-false-options .option',
+  '.fill-blank-options .option',
+  '.matching-options .option',
+  '.ordering-options .option',
+  '.option',
+  '.choice',
+  '.answer',
+  '.zhihu-question .RichContent .content',
+  '.exam-detail .option-item',
+  '.question-area .choice',
+  '.quiz-container .option',
+  '.wenjuanxing .choice-item',
+  '.xuetangx-question .option-item',
+  '.icourse-question .choice-item',
+  '.zhixuewang-question .answer-option',
+  '.kaoshiwang .option-item',
+  '.option-container .option-item',
+  '.choices-container .choice',
+  '.answer-options .option',
+  '.question-options .option',
+  '.option-list .option',
+  '.options-wrap .option',
+  '.radio-option',
+  '.checkbox-option',
+  '.true-false-option',
+  '.option-content',
+  '.choice-content',
+  '.answer-choice',
+  '.multiple-choice-option',
+  '.single-choice-option',
+  '.judgment-option',
+  '.option-label',
+  '.choice-label',
+  '.option-text',
+  '.choice-text',
+  '.answer-text',
+  '.option-main',
+  '.choice-main',
+  '.option-wrapper',
+  '.choice-wrapper',
+  '.option-box',
+  '.choice-box',
+  '.option-item-content',
+  '.choice-item-content',
+  '.radio-box',
+  '.checkbox-box',
+  '.true-false-box',
+  '.answer-option-text',
+  '.choice-option-text',
+  '.option-text-content',
+  '.choice-text-content',
+  '.answer-text-content',
+  '.option-inner',
+  '.choice-inner',
+  '.answer-inner',
+  '.option-item',
+  '.choice-item',
+  '.answer-option',
+  '.yt-option',
+  '.yt-choice',
+  '.yt-answer',
+  '.yt-option-item',
+  '.yt-choice-item',
+  '.yt-answer-option',
+  '.yt-option-label',
+  '.yt-choice-label',
+  '.yt-option-text',
+  '.yt-choice-text',
+  '.yt-answer-text',
+  '.yt-option-main',
+  '.yt-choice-main',
+  '.yt-option-wrapper',
+  '.yt-choice-wrapper',
+  '.yt-option-box',
+  '.yt-choice-box',
+  '.yt-radio-option',
+  '.yt-checkbox-option',
+  '.yt-true-false-option',
+  '.yt-multiple-choice-option',
+  '.yt-single-choice-option',
+  '.yt-judgment-option',
+  '[class*="yt-option"]',
+  '[class*="yt-choice"]',
+  '[class*="yt-answer"]',
+  '[class*="option-item"]',
+  '[class*="choice-item"]',
+  '[class*="answer-option"]',
+  '[class*="option"]',
+  '[class*="choice"]',
+  '[class*="answer"]',
+  '[class*="radio"]',
+  '[class*="checkbox"]',
+  '[class*="true-false"]',
+  '[class*="multiple-choice"]',
+  '[class*="single-choice"]',
+  '[class*="judgment"]',
+  '[class*="option"][class*="item"]',
+  '[class*="option"][class*="content"]',
+  '[class*="option"][class*="text"]',
+  '[class*="option"][class*="label"]',
+  '[class*="choice"][class*="item"]',
+  '[class*="choice"][class*="content"]',
+  '[class*="choice"][class*="text"]',
+  '[class*="choice"][class*="label"]',
+  '[class*="answer"][class*="option"]',
+  '[class*="answer"][class*="choice"]',
+  '[class*="answer"][class*="text"]',
+  '[data-role="option"]',
+  '[data-role="choice"]',
+  '[data-role="answer"]',
+  '[data-type="option"]',
+  '[data-type="choice"]',
+  '[data-type="answer"]',
+  '[data-option-id]',
+  '[data-choice-id]',
+  '[data-answer-id]',
+  '[name*="answer"]',
+  '[name*="option"]',
+  '[name*="choice"]',
+  '[id*="option"]',
+  '[id*="choice"]',
+  '[id*="answer"]',
+  '[aria-label*="option"]',
+  '[aria-label*="choice"]',
+  '[aria-label*="answer"]',
+  '[aria-labelledby*="option"]',
+  '[aria-labelledby*="choice"]',
+  '[aria-labelledby*="answer"]',
+  '[role="radio"]',
+  '[role="checkbox"]',
+  '[role="option"]',
+  '[role="menuitemradio"]',
+  '[role="menuitemcheckbox"]',
+  '[type="radio"]',
+  '[type="checkbox"]',
+  '[type="radio"] + label',
+  '[type="checkbox"] + label',
+  '[type="radio"] ~ span',
+  '[type="checkbox"] ~ span',
+  'table tr td.option-column',
+  'table tr th.option-header',
+  '.option-table .option-cell',
+  '.choice-table .choice-cell',
+  'ul.option-list li.option-item',
+  'ol.option-list li.option-item',
+  'ul.choice-list li.choice-item',
+  'ol.choice-list li.choice-item',
+  'ul.answer-list li.answer-item',
+  'ol.answer-list li.answer-item',
+  '.multiple-choice-option',
+  '.answer-choice',
+  '.choice-content',
+  '.option-content',
+  '.answer-option',
+  '.choice-option',
+  '.option-item',
+  '.choice-item',
+  '.answer-item',
+];
+
+// ======================
+// 题目检测
+// ======================
+
+export function detectQuestionElement(): Element | null {
+  for (const selector of questionSelectors) {
+    let elements: NodeListOf<Element>;
+    try {
+      elements = document.querySelectorAll(selector);
+    } catch {
+      continue; // 非法选择器防御
+    }
+    if (elements.length > 0) {
+      for (const el of elements) {
+        if (isValidQuestionElement(el)) {
+          return el;
+        }
+      }
+    }
+  }
+  return findQuestionByHeuristics();
+}
+
+export function isValidQuestionElement(element: Element): boolean {
+  const text = (element as HTMLElement).innerText?.trim() ?? '';
+  if (!text) return false;
+  const rect = element.getBoundingClientRect();
+
+  if (text.length < 5 || text.length > 1000) return false;
+  if (rect.width < 100 || rect.height < 20) return false;
+
+  const computed = window.getComputedStyle(element);
+  if (computed.visibility === 'hidden' || computed.display === 'none') return false;
+
+  const questionIndicators: RegExp[] = [
+    /\?$/,
+    /^[0-9]+[.、]/,
+    /^(问题|题目|question|problem):/i,
+    /(下列|以下).*(正确|错误|是|否)/i,
+    /(单选|多选|填空|判断|简答|论述|问答|综合|材料)/i,
+    /(?:^|\s)(?:q|q\.|q:|question)\s*(?:\d+\.?)?(?:\s*:)?\s*/i,
+    /，\(\)$/,
+    /\(\s*\)$/,
+    /[.。；;]$/,
+    /(?:特征|目标|作用|功能|定义|含义|意义|目的|本质|区别|联系)\s*[是为：]/i,
+    /(?:^|\s)(?:正确|错误|对|错)\s*的\s*是/i,
+    /(?:^|\s)(?:选择|选出)\s*(?:正确|错误|最佳|最优)\s*(?:选项|答案)/i,
+    /(?:^|\s)(?:下列|以下)\s*(?:哪|哪项|哪个|哪些)\s*(?:是|不是|正确|错误)/i,
+    /(?:^|\s)(?:说明|解释|简述|概述|详述)\s*(?:什么|下列|以下)/i,
+    /(?:^|\s)(?:属于|不属于)\s*(?:哪类|哪项|哪个)/i,
+    /[(（][0-9]+[)）]/,
+    /[(（][A-Za-z][)）]/,
+    /^[0-9]+[.、]\s*[A-Za-z0-9\u4e00-\u9fa5]/,
+    /(?:单选|多选|判断)题\s*[0-9]+[.、]/i,
+    /\s*(?:A\.|B\.|C\.|D\.)/i,
+    /(?:对|错)\s*[：:]\s*/i,
+    /(?:√|×)\s*/i,
+  ];
+
+  const hasQuestionKeywords = QUESTION_KEYWORDS.some((keyword) =>
+    text.toLowerCase().includes(keyword.toLowerCase()),
+  );
+  const hasQuestionMark = (text.match(/\?/g) ?? []).length > 0;
+  const hasOptionReferences = /[A-Da-d][.、)）]/.test(text);
+
+  const nextSiblings = getNextSiblings(element, 10);
+  const hasFollowingOptions = nextSiblings.some((el) => isPossibleOptionElement(el));
+
+  const style = window.getComputedStyle(element);
+  const hasBoldStyle = parseInt(style.fontWeight, 10) >= 600 || style.fontWeight === 'bold';
+  const hasLargeFont = parseFloat(style.fontSize) > 14;
+
+  const isTextContainer = ['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SPAN'].includes(element.tagName);
+
+  const className = typeof element.className === 'string' ? element.className : '';
+  const hasPlatformClass =
+    /question|stem|exam/i.test(className) || className.includes('yt-');
+
+  const hasPlatformDataAttr =
+    element.hasAttribute('data-question-id') ||
+    element.hasAttribute('data-yt-id') ||
+    element.hasAttribute('data-stem');
+
+  let hasParentPlatformClass = false;
+  let parent = element.parentElement;
+  let level = 0;
+  while (parent && level < 5) {
+    const parentClass = typeof parent.className === 'string' ? parent.className : '';
+    if (/question|exam/i.test(parentClass) || parentClass.includes('yt-')) {
+      hasParentPlatformClass = true;
+      break;
+    }
+    parent = parent.parentElement;
+    level++;
+  }
+
+  let score = 0;
+  if (questionIndicators.some((indicator) => indicator.test(text))) score += 50;
+  if (hasQuestionKeywords) score += 30;
+  if (hasQuestionMark && text.length > 10) score += 25;
+  if (hasOptionReferences) score += 20;
+  if (hasFollowingOptions) score += 35;
+  if (hasBoldStyle || hasLargeFont) score += 15;
+  if (isTextContainer) score += 10;
+  if (hasPlatformClass) score += 25;
+  if (hasPlatformDataAttr) score += 30;
+  if (hasParentPlatformClass) score += 20;
+
+  return score >= 60;
+}
+
+function findQuestionByHeuristics(): Element | null {
+  const containers = document.querySelectorAll('div, section, article, p, h1, h2, h3, h4');
+  let bestCandidate: Element | null = null;
+  let bestScore = 0;
+
+  for (const container of containers) {
+    const text = (container as HTMLElement).innerText?.trim() ?? '';
+    if (text.length < 5 || text.length > 600) continue;
+    if (window.getComputedStyle(container).display === 'none') continue;
+    if (!(container as HTMLElement).offsetParent) continue;
+
+    let score = 0;
+    if (/\?$/.test(text)) score += 35;
+    if (/^[0-9]+[.、]/.test(text)) score += 30;
+
+    const lowerText = text.toLowerCase();
+    for (const keyword of QUESTION_KEYWORDS) {
+      if (lowerText.includes(keyword.toLowerCase())) {
+        score += 15;
+        break; // 关键词计一次，避免超长文本刷分
+      }
+    }
+
+    if (text.length > 15 && text.length < 200) score += 20;
+
+    const hasOptions = getNextSiblings(container, 8).some((el) => isPossibleOptionElement(el));
+    if (hasOptions) score += 25;
+
+    const style = window.getComputedStyle(container);
+    if (parseInt(style.fontWeight, 10) >= 600 || style.fontWeight === 'bold' || parseFloat(style.fontSize) > 16) {
+      score += 10;
+    }
+
+    const rect = container.getBoundingClientRect();
+    if (rect.top < window.innerHeight * 0.7) score += 15;
+
+    if (/^[0-9]+[.、]\s*[A-Za-z0-9\u4e00-\u9fa5]/.test(text)) score += 25;
+    if (/\s*(?:A\.|B\.|C\.|D\.)/.test(text)) score += 20;
+    if (/^.*\(\s*\)$/.test(text)) score += 20;
+
+    const className = typeof container.className === 'string' ? container.className : '';
+    if (/question|stem/i.test(className) || className.includes('yt-') || className.includes('exam-item')) {
+      score += 30;
+    }
+
+    if (
+      container.hasAttribute('data-question-id') ||
+      container.hasAttribute('data-yt-id') ||
+      container.hasAttribute('data-stem')
+    ) {
+      score += 35;
+    }
+
+    let parentScore = 0;
+    let parent = container.parentElement;
+    let parentLevel = 0;
+    while (parent && parentLevel < 5) {
+      const parentClass = typeof parent.className === 'string' ? parent.className : '';
+      if (/question|exam/i.test(parentClass) || parentClass.includes('yt-')) {
+        parentScore += 10 * (5 - parentLevel);
+      }
+      parent = parent.parentElement;
+      parentLevel++;
+    }
+    score += parentScore;
+
+    if (
+      container.closest('.question-main-content') ||
+      container.closest('.exam-item') ||
+      container.closest('.yt-question-container')
+    ) {
+      score += 20;
+    }
+
+    if (score > bestScore && score > 50) {
+      bestScore = score;
+      bestCandidate = container;
+    }
+  }
+
+  return bestCandidate;
+}
+
+// ======================
+// 选项检测
+// ======================
+
+export function detectOptionElements(): DetectedOption[] {
+  for (const selector of optionSelectors) {
+    let elements: NodeListOf<Element>;
+    try {
+      elements = document.querySelectorAll(selector);
+    } catch {
+      continue;
+    }
+    if (elements.length > 0) {
+      const validOptions = Array.from(elements).filter((el) => isValidOptionElement(el));
+      if (validOptions.length >= 2) {
+        return validOptions.map((el) => ({
+          element: el,
+          text: enhancedTextExtraction(el),
+        }));
+      }
+    }
+  }
+  return findOptionsByHeuristics();
+}
+
+export function isValidOptionElement(element: Element): boolean {
+  const text = (element as HTMLElement).innerText?.trim() ?? '';
+  if (!text) return false;
+  const rect = element.getBoundingClientRect();
+
+  if (text.length < 2 || text.length > 150) return false;
+  if (rect.width < 50 || rect.height < 15) return false;
+  if (window.getComputedStyle(element).visibility === 'hidden') return false;
+
+  const optionPatterns: RegExp[] = [
+    /^[A-Da-d][.)、\s]/,
+    /^[1-4][.)、\s]/,
+    /^(正确|错误|对|错)$/,
+    /^(是|否|yes|no)$/i,
+    /^选项\s*[A-Da-d]/,
+    /^[A-Da-d]\s*[.\-–—]\s*/,
+    /^(√|×)$/,
+    /^(T|F|t|f)$/i,
+    /^True|False$/i,
+    /^[(（]\d+[)）]$/,
+    /^[A-Da-d][.)、\s]\s*[\u4e00-\u9fa5]/,
+    /^[A-Da-d]\s*[：:]\s*/,
+    /^[1-9]\s*[：:]\s*/,
+    /^选项\s*[1-4]/,
+    /^第\s*[1-4]\s*选项/,
+    /^[一-四]、\s*/,
+    /^[A-Da-d]、/,
+    /^[A-Da-d]\s+/,
+    /^[1-4]、/,
+    /^[1-4]\s+/,
+    /^[▢◯○●■□]\s*/,
+    /^\s*(正确|错误|对|错)\s*$/,
+    /^\s*(是|否)\s*$/,
+    /^[(（]\d+[)）]/,
+    /^\[\d+\]/,
+    /^\[[A-Da-d]\]/,
+  ];
+
+  const hasOptionKeywords = OPTION_KEYWORDS.some((keyword) =>
+    text.toLowerCase().includes(keyword.toLowerCase()),
+  );
+
+  const className = typeof element.className === 'string' ? element.className : '';
+  const hasPlatformClass = /option|choice|answer/i.test(className) || className.includes('yt-');
+
+  let parentScore = 0;
+  let parent = element.parentElement;
+  let level = 0;
+  while (parent && level < 5) {
+    const parentClass = typeof parent.className === 'string' ? parent.className : '';
+    if (/option|choice|answer|question/i.test(parentClass) || parentClass.includes('yt-')) {
+      parentScore += (5 - level) * 2;
+    }
+    parent = parent.parentElement;
+    level++;
+  }
+
+  const inPlatformContainer =
+    element.closest('.option-container') ??
+    element.closest('.choices-container') ??
+    element.closest('.yt-option-container');
+
+  return (
+    optionPatterns.some((pattern) => pattern.test(text)) ||
+    hasOptionKeywords ||
+    hasPlatformClass ||
+    parentScore > 5 ||
+    inPlatformContainer !== null
+  );
+}
+
+function findOptionsByHeuristics(): DetectedOption[] {
+  const questionEl = detectQuestionElement();
+  if (!questionEl) return [];
+
+  const siblings = getNextSiblings(questionEl, 15);
+  const children = Array.from(questionEl.querySelectorAll('*'));
+  const candidates = [...siblings, ...children];
+  const options: DetectedOption[] = [];
+
+  for (const candidate of candidates) {
+    if (window.getComputedStyle(candidate).display === 'none') continue;
+    if (!(candidate as HTMLElement).offsetParent) continue;
+
+    if (isValidOptionElement(candidate)) {
+      options.push({ element: candidate, text: enhancedTextExtraction(candidate) });
+    }
+    if (options.length >= 8) break;
+  }
+
+  return options;
+}
+
+// ======================
+// 通用工具
+// ======================
+
+function getNextSiblings(element: Element, count: number): Element[] {
+  const siblings: Element[] = [];
+  let next = element.nextElementSibling;
+  while (next && siblings.length < count) {
+    siblings.push(next);
+    next = next.nextElementSibling;
+  }
+  return siblings;
+}
+
+function isPossibleOptionElement(element: Element): boolean {
+  return isValidOptionElement(element);
+}
+
+/**
+ * 增强文本提取：尝试多种 DOM 来源，取最长非空结果。
+ * （历史版本的"字体混淆映射"依赖硬编码猜测的私有区映射，无法对真实混淆字体生效，已移除；
+ *  私有区字符统一在 cleanText 中清除。）
+ */
+export function enhancedTextExtraction(element: Element): string {
+  const el = element as HTMLElement;
+  const texts: string[] = [];
+
+  try {
+    texts.push(el.innerText?.trim() ?? '');
+  } catch { /* ignore */ }
+  try {
+    texts.push(element.textContent?.trim() ?? '');
+  } catch { /* ignore */ }
+
+  try {
+    const textNodes = Array.from(element.childNodes).filter(
+      (node) => node.nodeType === Node.TEXT_NODE,
+    );
+    texts.push(textNodes.map((node) => node.textContent?.trim() ?? '').join(' '));
+  } catch { /* ignore */ }
+
+  try {
+    const allText = Array.from(element.querySelectorAll('*'))
+      .map((e) => (e as HTMLElement).innerText?.trim() ?? '')
+      .join(' ');
+    texts.push(allText);
+  } catch { /* ignore */ }
+
+  const validTexts = texts.filter((t) => t.length > 0);
+  if (validTexts.length === 0) return '';
+
+  validTexts.sort((a, b) => b.length - a.length);
+  return validTexts[0].replace(/\s+/g, ' ');
+}

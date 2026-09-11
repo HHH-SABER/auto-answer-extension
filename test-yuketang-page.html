@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>雨课堂防复制测试页面</title>
+    <style>
+        /* 模拟雨课堂的防复制CSS */
+        *,
+        *::before,
+        *::after {
+            user-select: none !important;
+            -webkit-user-select: none !important;
+            -moz-user-select: none !important;
+            -ms-user-select: none !important;
+        }
+
+        body, html {
+            user-select: none !important;
+            -webkit-user-select: none !important;
+            -moz-user-select: none !important;
+            -ms-user-select: none !important;
+            font-family: Arial, sans-serif;
+            padding: 20px;
+        }
+
+        .question-container {
+            margin: 20px 0;
+            padding: 20px;
+            border: 1px solid #ccc;
+            background-color: #f9f9f9;
+        }
+
+        .question-title {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        .option-item {
+            margin: 8px 0;
+            padding: 5px;
+        }
+
+        /* 模拟自定义字体混淆的CSS类 */
+        .obfuscated-text {
+            font-family: 'obfuscated-font', Arial, sans-serif;
+        }
+    </style>
+</head>
+<body>
+    <h1>雨课堂防复制机制测试</h1>
+    <p>本页面模拟了雨课堂的常见防复制机制：</p>
+    <ul>
+        <li>CSS user-select: none 禁止文本选择</li>
+        <li>JavaScript 防复制事件监听</li>
+        <li>模拟字体混淆机制</li>
+    </ul>
+
+    <div class="question-container">
+        <div class="question-title">1. 以下哪个是HTML的全称？</div>
+        <div class="option-item">A. 超文本标记语言</div>
+        <div class="option-item">B. 超文本传输协议</div>
+        <div class="option-item">C. 层叠样式表</div>
+        <div class="option-item">D. 结构化查询语言</div>
+    </div>
+
+    <div class="question-container">
+        <div class="question-title">2. CSS的主要功能是什么？</div>
+        <div class="option-item">A. 实现网页交互功能</div>
+        <div class="option-item">B. 描述网页的呈现方式</div>
+        <div class="option-item">C. 存储和管理数据</div>
+        <div class="option-item">D. 处理网络请求</div>
+    </div>
+
+    <div class="question-container">
+        <div class="question-title obfuscated-text">3. 模拟字体混淆的题目</div>
+        <div class="option-item obfuscated-text">A. 这是混淆选项1</div>
+        <div class="option-item obfuscated-text">B. 这是混淆选项2</div>
+        <div class="option-item obfuscated-text">C. 这是混淆选项3</div>
+        <div class="option-item obfuscated-text">D. 这是混淆选项4</div>
+    </div>
+
+    <script>
+        // 模拟雨课堂的防复制JavaScript事件
+        const antiCopyEvents = ['copy', 'cut', 'selectstart', 'contextmenu'];
+        
+        antiCopyEvents.forEach(eventType => {
+            document.addEventListener(eventType, (event) => {
+                event.preventDefault();
+                console.log(`[雨课堂] 防复制机制阻止了${eventType}事件`);
+            });
+        });
+
+        // 模拟动态加载内容
+        setTimeout(() => {
+            const newQuestion = document.createElement('div');
+            newQuestion.className = 'question-container';
+            newQuestion.innerHTML = `
+                <div class="question-title">4. 动态加载的题目</div>
+                <div class="option-item">A. 动态选项1</div>
+                <div class="option-item">B. 动态选项2</div>
+                <div class="option-item">C. 动态选项3</div>
+                <div class="option-item">D. 动态选项4</div>
+            `;
+            document.body.appendChild(newQuestion);
+            console.log('[雨课堂] 动态加载了新题目');
+        }, 2000);
+    </script>
+</body>
+</html>
