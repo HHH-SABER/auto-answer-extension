@@ -15,3 +15,6 @@ stats-*.json
 .vscode/
 .DS_Store
 Thumbs.db
+
+# 个人交接文件（跨 Agent，不入公共仓库）
+HANDOFF.md
