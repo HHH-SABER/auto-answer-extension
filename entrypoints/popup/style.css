@@ -271,6 +271,18 @@ button:active {
     animation: none;
 }
 
+/* A3 自校验低置信角标 */
+.low-confidence-badge {
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #b26a00;
+    background-color: #fff8e1;
+    border: 1px solid #f9a825;
+    border-radius: 4px;
+}
+
 footer {
     text-align: center;
     padding: 12px;

@@ -367,7 +367,18 @@ const optionSelectors = [
 // 题目检测
 // ======================
 
+// D1 热路径：启发式扫描上限与检测结果短 TTL 缓存
+//（题干文本每次从元素重新提取，缓存只省选择器/扫描开销，不会用旧文本）
+const HEURISTIC_SCAN_LIMIT = 600;
+const QUESTION_CACHE_TTL_MS = 3000;
+let cachedQuestion: { el: Element; ts: number } | null = null;
+
 export function detectQuestionElement(): Element | null {
+  const now = Date.now();
+  if (cachedQuestion && now - cachedQuestion.ts < QUESTION_CACHE_TTL_MS && cachedQuestion.el.isConnected) {
+    return cachedQuestion.el;
+  }
+
   for (const selector of questionSelectors) {
     let elements: NodeListOf<Element>;
     try {
@@ -378,12 +389,15 @@ export function detectQuestionElement(): Element | null {
     if (elements.length > 0) {
       for (const el of elements) {
         if (isValidQuestionElement(el)) {
+          cachedQuestion = { el, ts: now };
           return el;
         }
       }
     }
   }
-  return findQuestionByHeuristics();
+  const found = findQuestionByHeuristics();
+  if (found) cachedQuestion = { el: found, ts: now };
+  return found;
 }
 
 export function isValidQuestionElement(element: Element): boolean {
@@ -478,8 +492,13 @@ function findQuestionByHeuristics(): Element | null {
   const containers = document.querySelectorAll('div, section, article, p, h1, h2, h3, h4');
   let bestCandidate: Element | null = null;
   let bestScore = 0;
+  // D1: 扫描上限——超大页面（无限滚动）下单次识别开销恒定
+  let scanned = 0;
 
   for (const container of containers) {
+    scanned++;
+    if (scanned > HEURISTIC_SCAN_LIMIT) break;
+
     const text = (container as HTMLElement).innerText?.trim() ?? '';
     if (text.length < 5 || text.length > 600) continue;
     if (window.getComputedStyle(container).display === 'none') continue;

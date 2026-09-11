@@ -71,6 +71,14 @@ function renderAnswer(message: Extract<ExtensionMessage, { type: 'ANSWER_FOUND' 
   const resultEl = document.getElementById('answer-result')!;
   resultEl.textContent = '';
 
+  // A3 自校验：低置信角标
+  if (message.lowConfidence) {
+    const badge = document.createElement('div');
+    badge.className = 'low-confidence-badge';
+    badge.textContent = '⚠️ 答案与选项匹配度存疑，仅供参考';
+    resultEl.appendChild(badge);
+  }
+
   const pAnswer = document.createElement('p');
   const strongAnswer = document.createElement('strong');
   strongAnswer.textContent = '答案:';

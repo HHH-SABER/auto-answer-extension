@@ -100,3 +100,16 @@
 .auto-answer-toast--error {
   background-color: rgba(198, 40, 40, 0.94) !important;
 }
+
+/* 低置信答案（A3 自校验未通过）：琥珀色边框 + 警告行 */
+.auto-answer-explanation-container--low {
+  background-color: #fff8e1 !important;
+  border-left: 3px solid #f9a825 !important;
+}
+
+.auto-answer-explanation-container .aa-low-warn {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #b26a00 !important;
+  margin-bottom: 4px !important;
+}

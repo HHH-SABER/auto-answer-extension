@@ -34,6 +34,39 @@ async function loadHtml2Canvas(): Promise<void> {
   await loadScript(browser.runtime.getURL('/libs/html2canvas.min.js'));
 }
 
+/**
+ * 将元素截图为 JPEG dataURL（供视觉模型识别图片题）。
+ * - JPEG（质量 0.85）比 PNG 小数倍，控制消息传递体积
+ * - allowTaint 关闭避免画布污染导致 toDataURL 抛错；跨域图片失败时返回 null
+ */
+export async function captureElementImage(element: Element, scale = 2): Promise<string | null> {
+  try {
+    await loadHtml2Canvas();
+    const canvas = await window.html2canvas!(element, {
+      scale,
+      backgroundColor: '#ffffff',
+      logging: false,
+      useCORS: true,
+      allowTaint: false,
+      imageTimeout: 8000,
+      removeContainer: true,
+      ignoreElements: (el: Element) => {
+        const htmlEl = el as HTMLElement;
+        return (
+          htmlEl.style.visibility === 'hidden' ||
+          htmlEl.style.display === 'none' ||
+          el.classList.contains('auto-answer-toast') ||
+          el.classList.contains('auto-answer-explanation-container')
+        );
+      },
+    });
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } catch (error) {
+    console.error('[ocr] 元素截图失败:', error);
+    return null;
+  }
+}
+
 /** 图像预处理：灰度化 → 积分图自适应二值化 → 中值滤波（纯函数见 core/threshold.ts） */
 export function preprocessImage(canvas: HTMLCanvasElement): HTMLCanvasElement {
   const ctx = canvas.getContext('2d')!;

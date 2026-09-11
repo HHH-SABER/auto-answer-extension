@@ -4,6 +4,8 @@ export interface AnswerResult {
   explanation: string;
   source: string;
   confidence?: number;
+  /** 答案与选项一致性核查未通过 → UI 显示"仅供参考"角标 */
+  lowConfidence?: boolean;
 }
 
 export type RpcResult<T> = { success: true; result: T } | { success: false; error: string };
@@ -18,6 +20,10 @@ export interface Settings {
   /** OpenAI 兼容端点（完整 URL，含 /chat/completions） */
   customEndpoint: string;
   customModel: string;
+  /** 图片题视觉识别开关（题干为图片时截图发给视觉模型） */
+  visionEnabled: boolean;
+  /** 视觉模型名称（qwen: qwen-vl-plus；custom: 供应商对应的多模态模型） */
+  visionModel: string;
   enableLocalDB: boolean;
   isEnabled: boolean;
   maxRetries: number;
@@ -30,7 +36,7 @@ export interface Settings {
  */
 export type ExtensionMessage =
   // ---- RPC（发往 background） ----
-  | { type: 'GET_ANSWER'; question: string; options: string[] }
+  | { type: 'GET_ANSWER'; question: string; options: string[]; imageDataUrl?: string }
   | { type: 'SAVE_TO_BANK'; question: string; answer: string; explanation?: string }
   | { type: 'GET_STATUS' }
   | { type: 'TOGGLE_EXTENSION'; enabled: boolean }
@@ -47,6 +53,7 @@ export type ExtensionMessage =
       answer: string;
       explanation: string;
       source: string;
+      lowConfidence?: boolean;
     }
   | { type: 'NO_ANSWER_FOUND' }
   | { type: 'ERROR_OCCURRED'; error: string };

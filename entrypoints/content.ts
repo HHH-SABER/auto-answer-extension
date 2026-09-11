@@ -11,7 +11,8 @@ import {
   type QuestionData,
 } from '../core/detect';
 import { cleanText, extractOptionLetter, stripOptionPrefix, normalizeForCompare, normalizeQuestionKey } from '../core/text';
-import { recognizeTextWithOCR } from '../core/ocr';
+import { recognizeTextWithOCR, captureElementImage } from '../core/ocr';
+import { getSettings } from '../core/settings';
 import { overrideAntiCopyStyles, overrideAntiCopyEvents } from '../core/anti-copy';
 import { ToastController, type ToastHost, type ToastType } from '../core/toast';
 
@@ -70,10 +71,21 @@ export default defineContentScript({
 
       const container = document.createElement('div');
       container.className = 'auto-answer-explanation-container';
+      if (result.lowConfidence) {
+        container.classList.add('auto-answer-explanation-container--low');
+      }
 
       const indicator = document.createElement('div');
       indicator.className = 'answer-indicator';
-      indicator.textContent = '!';
+      indicator.textContent = result.lowConfidence ? '?' : '!';
+
+      // A3 答案自校验：与选项不一致时显示"仅供参考"警告
+      if (result.lowConfidence) {
+        const warn = document.createElement('div');
+        warn.className = 'aa-low-warn';
+        warn.textContent = '⚠️ 答案与选项匹配度存疑，仅供参考';
+        container.appendChild(warn);
+      }
 
       const strong = document.createElement('strong');
       strong.textContent = '解析:';
@@ -169,20 +181,17 @@ export default defineContentScript({
     // 题目采集
     // ======================
 
+    /**
+     * 采集当前题目。
+     * 注意：题干 OCR 已移至 processQuestion（由"视觉优先/OCR 兜底"决策取代）；
+     * 选项文本过短时的 OCR 兜底保留在此处。
+     */
     async function getCurrentQuestion(): Promise<QuestionData | null> {
       const questionEl = detectQuestionElement();
       if (!questionEl) return null;
 
       const options = detectOptionElements();
-
-      let questionText = enhancedTextExtraction(questionEl);
-      if (questionText.length < 10) {
-        console.log('[content] DOM 文本提取不完整，尝试 OCR 兜底');
-        const ocrText = await recognizeTextWithOCR(questionEl);
-        if (ocrText && ocrText.length > questionText.length) {
-          questionText = cleanText(ocrText);
-        }
-      }
+      const questionText = cleanText(enhancedTextExtraction(questionEl));
 
       const processedOptions = await Promise.all(
         options.map(async (option) => {
@@ -196,7 +205,7 @@ export default defineContentScript({
         }),
       );
 
-      return { element: questionEl, text: cleanText(questionText), options: processedOptions };
+      return { element: questionEl, text: questionText, options: processedOptions };
     }
 
     // ======================
@@ -220,14 +229,44 @@ export default defineContentScript({
         if (manual) toast.show('正在识别题目…', 'info');
 
         const questionData = await getCurrentQuestion();
-        if (!questionData || !questionData.text) {
+        if (!questionData) {
           if (manual) toast.show('未检测到有效题目', 'info');
           notify({ type: 'NO_ANSWER_FOUND' });
           return;
         }
 
+        // ---- 题干过短 → 疑似图片题：视觉优先，OCR 兜底 ----
+        let questionText = questionData.text;
+        let imageDataUrl: string | undefined;
+        if (questionText.length < 10) {
+          let visionCandidate = false;
+          try {
+            const settings = await getSettings();
+            visionCandidate = settings.visionEnabled && settings.useThirdPartyAPI && !!settings.apiKey;
+          } catch {
+            visionCandidate = false;
+          }
+          if (visionCandidate) {
+            if (manual) toast.show('题目疑似图片，使用视觉模型识别…', 'info');
+            imageDataUrl = (await captureElementImage(questionData.element)) ?? undefined;
+          }
+          if (!imageDataUrl) {
+            // 本地 OCR 兜底（无 API 或截图失败）
+            const ocrText = await recognizeTextWithOCR(questionData.element);
+            if (ocrText && ocrText.length > questionText.length) {
+              questionText = cleanText(ocrText);
+            }
+          }
+        }
+
+        if (!imageDataUrl && questionText.length < 3) {
+          if (manual) toast.show('未检测到有效题目内容', 'info');
+          notify({ type: 'NO_ANSWER_FOUND' });
+          return;
+        }
+
         // 同题 30 秒内不重复处理（按归一化指纹，而非原文比较）
-        const key = normalizeQuestionKey(questionData.text);
+        const key = normalizeQuestionKey(questionText);
         if (key && key === state.lastQuestionKey && Date.now() - state.lastProcessedTime < 30000) {
           if (manual) toast.show('该题目刚处理过，请稍后再试', 'info');
           return;
@@ -235,13 +274,14 @@ export default defineContentScript({
         state.lastQuestionKey = key;
         state.lastProcessedTime = Date.now();
 
-        notify({ type: 'PROCESSING_QUESTION', question: questionData.text });
+        notify({ type: 'PROCESSING_QUESTION', question: questionText });
 
-        // 单一管线在 background：缓存 → 题库 → API
+        // 单一管线在 background：缓存 → 题库 → API（含视觉链路）
         const response = await send({
           type: 'GET_ANSWER',
-          question: questionData.text,
+          question: questionText,
           options: questionData.options.map((opt) => opt.text),
+          imageDataUrl,
         });
 
         if (response.success) {
@@ -251,10 +291,11 @@ export default defineContentScript({
           if (manual) toast.show('已获取解析 ✓', 'success');
           notify({
             type: 'ANSWER_FOUND',
-            question: questionData.text,
+            question: questionText,
             answer: result.answer,
             explanation: result.explanation,
             source: result.source,
+            lowConfidence: result.lowConfidence,
           });
         } else {
           // 失败反馈无论手动/自动都展示（错误重要，且解析框不会出现）

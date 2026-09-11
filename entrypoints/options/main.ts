@@ -9,6 +9,8 @@ const elements = {
   customModelInput: document.getElementById('custom-model') as HTMLInputElement,
   apiKeyInput: document.getElementById('api-key') as HTMLInputElement,
   enableLocalDbCheckbox: document.getElementById('enable-local-db') as HTMLInputElement,
+  visionEnabledCheckbox: document.getElementById('vision-enabled') as HTMLInputElement,
+  visionModelInput: document.getElementById('vision-model') as HTMLInputElement,
   saveBtn: document.getElementById('save-btn') as HTMLButtonElement,
   statusEl: document.getElementById('status') as HTMLElement,
 };
@@ -21,6 +23,8 @@ async function loadSettings(): Promise<void> {
   elements.customModelInput.value = settings.customModel;
   elements.apiKeyInput.value = settings.apiKey;
   elements.enableLocalDbCheckbox.checked = settings.enableLocalDB;
+  elements.visionEnabledCheckbox.checked = settings.visionEnabled;
+  elements.visionModelInput.value = settings.visionModel;
   elements.customApiSection.style.display = settings.apiType === 'custom' ? 'block' : 'none';
 
   // 顺带展示题库规模
@@ -40,6 +44,8 @@ async function save(): Promise<void> {
     customModel: elements.customModelInput.value.trim(),
     apiKey: elements.apiKeyInput.value.trim(),
     enableLocalDB: elements.enableLocalDbCheckbox.checked,
+    visionEnabled: elements.visionEnabledCheckbox.checked,
+    visionModel: elements.visionModelInput.value.trim(),
   };
 
   await saveSettings(settings);

@@ -42,6 +42,15 @@
         </label>
         <div class="note">使用本地题库（IndexedDB）进行快速匹配，命中后无需调用API</div>
 
+        <label>
+            <input type="checkbox" id="vision-enabled">
+            启用图片题视觉识别
+        </label>
+        <div class="note">题干为图片时自动截图发送给视觉模型识别（费用较高，仅图片题触发）；关闭后图片题回退到本地 OCR</div>
+
+        <label for="vision-model">视觉模型名称</label>
+        <input type="text" id="vision-model" placeholder="qwen-vl-plus">
+
         <button id="save-btn">保存设置</button>
 
         <div id="status" class="status"></div>

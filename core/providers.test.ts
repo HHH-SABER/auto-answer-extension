@@ -8,6 +8,8 @@ const baseSettings: Settings = {
   apiKey: 'sk-test-1234567890',
   customEndpoint: '',
   customModel: '',
+  visionEnabled: true,
+  visionModel: 'qwen-vl-plus',
   enableLocalDB: true,
   isEnabled: true,
   maxRetries: 1,
@@ -108,6 +110,57 @@ describe('fetchAnswerWithRetry', () => {
     // 1 次初始 + maxRetries(1) 次重试 = 2
     expect(fetchMock).toHaveBeenCalledTimes(2);
   }, 10000);
+
+  it('qwen 视觉链路：截图发 multimodal 端点，解析分段 content 数组', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        output: {
+          choices: [
+            { message: { content: [{ type: 'text', text: '{"answer":"B","explanation":"图中题目答案"}' }] } },
+          ],
+        },
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const settings: Settings = { ...baseSettings, visionModel: 'qwen-vl-plus' };
+    const result = await fetchAnswerWithRetry(settings, '', [], 'data:image/jpeg;base64,XXX');
+
+    expect(result.answer).toBe('B');
+    expect(result.source).toBe('通义千问 (Qwen-VL)');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toContain('multimodal-generation');
+    const body = JSON.parse(init.body);
+    expect(body.model).toBe('qwen-vl-plus');
+    expect(body.input.messages[0].content[0].image).toBe('data:image/jpeg;base64,XXX');
+    expect(body.input.messages[0].content[1].text).toContain('JSON');
+  });
+
+  it('custom 视觉链路：OpenAI image_url 格式', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: '{"answer":"A","explanation":"ok"}' } }],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const settings: Settings = {
+      ...baseSettings,
+      apiType: 'custom',
+      customEndpoint: 'https://example.com/v1/chat/completions',
+      customModel: 'gpt-4o-mini',
+    };
+    await fetchAnswerWithRetry(settings, '', [], 'data:image/jpeg;base64,YYY');
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.messages[0].content[0].type).toBe('text');
+    expect(body.messages[0].content[1].type).toBe('image_url');
+    expect(body.messages[0].content[1].image_url.url).toBe('data:image/jpeg;base64,YYY');
+  });
 
   it('响应内容为空时抛错', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(qwenOk('')));

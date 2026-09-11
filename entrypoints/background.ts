@@ -5,6 +5,7 @@ import { saveToBank, findInBank } from '../core/question-bank';
 import { fetchAnswerWithRetry } from '../core/providers';
 import { notify, broadcastToTabs } from '../core/messaging';
 import { AnswerCache, CACHE_STORAGE_KEY, type CacheEntry } from '../core/answer-cache';
+import { checkAnswerConsistency } from '../core/answer-check';
 import { handleCommand } from '../core/commands';
 
 /**
@@ -56,9 +57,16 @@ const answerCache = new AnswerCache({
   save: (map) => browser.storage.local.set({ [CACHE_STORAGE_KEY]: map }),
 });
 
-/** 答案管线：答案缓存 → 本地题库 → API（成功后写缓存） */
-async function resolveAnswer(question: string, options: string[]): Promise<AnswerResult> {
-  if (!question || question.trim().length < 3) throw new Error('问题无效或太短');
+/** 答案管线：答案缓存 → 本地题库 → API（文本/视觉，成功后本地校验并写缓存） */
+async function resolveAnswer(
+  question: string,
+  options: string[],
+  imageDataUrl?: string,
+): Promise<AnswerResult> {
+  // 图片题允许题干文本为空（以截图为准）
+  if (!imageDataUrl && (!question || question.trim().length < 3)) {
+    throw new Error('问题无效或太短');
+  }
 
   // 1. 同题答案缓存（TTL 7 天，重复题目零 API 开销）
   const cached = await answerCache.get(question);
@@ -67,7 +75,7 @@ async function resolveAnswer(question: string, options: string[]): Promise<Answe
   const settings = await getSettings();
 
   // 2. 本地题库（IndexedDB，相似度匹配）
-  if (settings.enableLocalDB) {
+  if (settings.enableLocalDB && question) {
     const bankMatch = await findInBank(question);
     if (bankMatch) {
       return {
@@ -79,16 +87,30 @@ async function resolveAnswer(question: string, options: string[]): Promise<Answe
     }
   }
 
-  // 3. LLM API
+  // 3. LLM API（imageDataUrl 存在时走视觉链路）
   if (!settings.useThirdPartyAPI) throw new Error('未启用第三方API解析，请在设置中开启');
   if (!settings.apiKey) throw new Error('API密钥未配置，请在设置中填写');
 
-  const result = await fetchAnswerWithRetry(settings, question, options);
+  const result = await fetchAnswerWithRetry(
+    settings,
+    question,
+    options,
+    imageDataUrl,
+  );
+
   const answerResult: AnswerResult = {
     answer: result.answer,
     explanation: result.explanation,
     source: result.source,
   };
+
+  // A3 答案自校验：答案与选项不一致 → 标记低置信（UI 显示"仅供参考"，不静默丢弃）
+  const check = checkAnswerConsistency(answerResult.answer, options);
+  if (!check.consistent) {
+    answerResult.lowConfidence = true;
+    console.warn('[background] 答案一致性校验未通过:', check.reason);
+  }
+
   // 写缓存失败不影响主流程
   answerCache.set(question, answerResult).catch((err) => {
     console.warn('[background] 写入答案缓存失败:', err);
@@ -103,7 +125,7 @@ async function handleGetAnswer(
   if (lockError) return { success: false, error: lockError };
 
   try {
-    const result = await resolveAnswer(message.question, message.options ?? []);
+    const result = await resolveAnswer(message.question, message.options ?? [], message.imageDataUrl);
     return { success: true, result };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };

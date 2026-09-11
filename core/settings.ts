@@ -7,6 +7,8 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   customEndpoint: '',
   customModel: '',
+  visionEnabled: true,
+  visionModel: 'qwen-vl-plus',
   enableLocalDB: true,
   isEnabled: true,
   maxRetries: 3,
@@ -25,6 +27,8 @@ export async function getSettings(): Promise<Settings> {
     'maxRetries',
     'customEndpoint',
     'customModel',
+    'visionEnabled',
+    'visionModel',
   ])) as Record<string, unknown>;
 
   const localData = (await browser.storage.local.get(['apiKey'])) as Record<string, unknown>;
@@ -35,6 +39,11 @@ export async function getSettings(): Promise<Settings> {
     apiKey: typeof localData.apiKey === 'string' ? localData.apiKey : '',
     customEndpoint: typeof syncData.customEndpoint === 'string' ? syncData.customEndpoint : '',
     customModel: typeof syncData.customModel === 'string' ? syncData.customModel : '',
+    visionEnabled: syncData.visionEnabled !== false,
+    visionModel:
+      typeof syncData.visionModel === 'string' && syncData.visionModel
+        ? syncData.visionModel
+        : 'qwen-vl-plus',
     enableLocalDB: syncData.enableLocalDB !== false,
     isEnabled: syncData.isEnabled !== false,
     maxRetries: typeof syncData.maxRetries === 'number' ? syncData.maxRetries : 3,
