@@ -34,7 +34,12 @@ export default defineConfig({
       ? {
           permissions: ['storage', 'activeTab', 'scripting', ...OPTIONAL_HOST_PATTERNS],
           browser_specific_settings: {
-            gecko: { id: 'auto-answer@hhh-saber.dev', strict_min_version: '115.0' },
+            gecko: {
+              id: 'auto-answer@hhh-saber.dev',
+              strict_min_version: '115.0',
+              // 注：web-ext lint 会提示 MISSING_DATA_COLLECTION_PERMISSIONS（AMO 上架要求，
+              // 字段需 Fx 140+，与 min_version 115 冲突）。个人工具不上架 AMO，接受此警告。
+            },
           },
         }
       : {
