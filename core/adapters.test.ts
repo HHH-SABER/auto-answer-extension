@@ -10,7 +10,7 @@ import { PLATFORMS } from './platforms';
 import { GENERIC_OPTION_SELECTORS, GENERIC_QUESTION_SELECTORS } from './detect';
 
 describe('resolveAdapterByHostname（域名 → 适配器）', () => {
-  it('五个平台域名各自解析到正确适配器（含裸域与子域）', () => {
+  it('六个平台域名各自解析到正确适配器（含裸域与子域）', () => {
     expect(resolveAdapterByHostname('yuketang.cn')?.id).toBe('yuketang');
     expect(resolveAdapterByHostname('www.yuketang.cn')?.id).toBe('yuketang');
     expect(resolveAdapterByHostname('learn.yuketang.com')?.id).toBe('yuketang');
@@ -18,6 +18,7 @@ describe('resolveAdapterByHostname（域名 → 适配器）', () => {
     expect(resolveAdapterByHostname('www.xuetangx.com')?.id).toBe('xuetangx');
     expect(resolveAdapterByHostname('www.zhihuishu.com')?.id).toBe('zhihuishu');
     expect(resolveAdapterByHostname('www.icourse163.org')?.id).toBe('icourse163');
+    expect(resolveAdapterByHostname('mooc1.chaoxing.com')?.id).toBe('chaoxing');
   });
 
   it('大小写不敏感', () => {

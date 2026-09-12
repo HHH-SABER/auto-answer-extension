@@ -9,6 +9,7 @@ export const LEARNING_PLATFORM_MATCHES = [
   '*://*.xuetangx.com/*',
   '*://*.zhihuishu.com/*',
   '*://*.icourse163.org/*',
+  '*://*.chaoxing.com/*',
 ];
 
 /** B1 可选供应商端点（Chrome MV3 走 optional_host_permissions 运行时授权） */
@@ -31,6 +32,9 @@ const PROVIDER_API_ORIGINS = [
   'http://localhost:*',
   'http://127.0.0.1:*',
 ];
+
+/** D3：Tesseract worker/wasm 与语言包 CDN（offscreen document 拉取用） */
+const TESSERACT_CSP_HOSTS = ['https://cdn.jsdelivr.net', 'https://tessdata.projectnaptha.com'];
 
 export default defineConfig({
   // Firefox AMO 数据收集声明警告：个人工具不涉及，抑制
@@ -74,7 +78,7 @@ export default defineConfig({
     ...(manifestVersion === 3
       ? {
           content_security_policy: {
-            extension_pages: `default-src 'self'; script-src 'self'; object-src 'self'; connect-src ${PROVIDER_API_ORIGINS.join(' ')}; frame-src 'none'`,
+            extension_pages: `default-src 'self'; script-src 'self' ${TESSERACT_CSP_HOSTS[0]}; object-src 'self'; connect-src ${PROVIDER_API_ORIGINS.join(' ')} ${TESSERACT_CSP_HOSTS.join(' ')}; frame-src 'none'`,
           },
         }
       : {

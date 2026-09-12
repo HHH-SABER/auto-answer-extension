@@ -36,6 +36,11 @@ export const PLATFORMS: PlatformDef[] = [
     label: '中国大学MOOC',
     matches: ['*://*.icourse163.org/*'],
   },
+  {
+    id: 'chaoxing',
+    label: '超星学习通',
+    matches: ['*://*.chaoxing.com/*'],
+  },
 ];
 
 /** 启用平台列表的 storage key（storage.sync） */

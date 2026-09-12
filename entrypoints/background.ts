@@ -283,6 +283,74 @@ async function postProcessBatchItem(
   }
 }
 
+// ======================
+// D3：offscreen OCR（content → background → offscreen 代理）
+// ======================
+
+const OFFSCREEN_URL = 'offscreen.html';
+const OFFSCREEN_IDLE_MS = 90_000;
+let offscreenIdleTimer: ReturnType<typeof setTimeout> | undefined;
+
+interface OffscreenApi {
+  createDocument(params: {
+    url: string;
+    reasons: string[];
+    justification: string;
+  }): Promise<void>;
+  closeDocument(): Promise<void>;
+}
+
+/** chrome.offscreen 仅 Chrome MV3 提供；Firefox MV2 返回 null（content 回退页内 OCR） */
+function getOffscreenApi(): OffscreenApi | null {
+  const chromeApi = (globalThis as unknown as {
+    chrome?: { offscreen?: OffscreenApi };
+  }).chrome;
+  return chromeApi?.offscreen ?? null;
+}
+
+async function ensureOffscreenDocument(): Promise<void> {
+  const api = getOffscreenApi();
+  if (!api) throw new Error('当前浏览器不支持 offscreen document');
+
+  try {
+    await api.createDocument({
+      url: OFFSCREEN_URL,
+      reasons: ['WORKERS'],
+      justification: 'Tesseract OCR 识别（避免占用学习页面主线程）',
+    });
+  } catch {
+    // 已存在（单实例限制）→ 复用
+  }
+
+  // 空闲自动关闭，释放 offscreen 名额
+  if (offscreenIdleTimer) clearTimeout(offscreenIdleTimer);
+  offscreenIdleTimer = setTimeout(() => {
+    getOffscreenApi()
+      ?.closeDocument()
+      .catch(() => undefined);
+    offscreenIdleTimer = undefined;
+  }, OFFSCREEN_IDLE_MS);
+}
+
+async function handleOcrOffscreenRequest(
+  message: Extract<ExtensionMessage, { type: 'OCR_OFFSCREEN_REQUEST' }>,
+): Promise<RpcResult<{ text: string }>> {
+  try {
+    await ensureOffscreenDocument();
+    // background 自身收不到自己发的消息；offscreen 监听并回传，content 忽略该类型
+    const response = (await browser.runtime.sendMessage({
+      type: 'OFFSCREEN_OCR',
+      imageDataUrl: message.imageDataUrl,
+    })) as { success?: boolean; result?: { text: string }; error?: string } | null;
+    if (response?.success && response.result) {
+      return { success: true, result: response.result };
+    }
+    return { success: false, error: response?.error ?? 'offscreen OCR 无响应' };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 async function handleSaveToBank(
   message: Extract<ExtensionMessage, { type: 'SAVE_TO_BANK' }>,
 ): Promise<RpcResult<true>> {
@@ -443,6 +511,8 @@ export default defineBackground(() => {
         return handleGetAnswer(message, sender.tab?.id);
       case 'GET_ANSWER_BATCH':
         return handleGetAnswerBatch(message);
+      case 'OCR_OFFSCREEN_REQUEST':
+        return handleOcrOffscreenRequest(message);
       case 'SAVE_TO_BANK':
         return handleSaveToBank(message);
       case 'GET_STATUS':

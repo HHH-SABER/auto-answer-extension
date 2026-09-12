@@ -28,11 +28,11 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(perms).not.toContain('history');
     expect(perms).not.toContain('cookies');
     expect(perms).not.toContain('<all_urls>');
-    // runtime 注册模式：平台域名由 WXT 并入 host_permissions（仍限定 7 个学习平台）
+    // runtime 注册模式：平台域名由 WXT 并入 host_permissions（8 个学习平台）
     const host: string[] = manifest.host_permissions;
     expect(host).toContain('https://dashscope.aliyuncs.com/*');
-    expect(host.filter((h) => h !== 'https://dashscope.aliyuncs.com/*')).toHaveLength(7);
-    expect(host.every((h) => h.includes('yuketang') || h.includes('rainclassroom') || h.includes('xuetangx') || h.includes('zhihuishu') || h.includes('icourse163') || h.includes('dashscope'))).toBe(true);
+    expect(host.filter((h) => h !== 'https://dashscope.aliyuncs.com/*')).toHaveLength(8);
+    expect(host.every((h) => h.includes('yuketang') || h.includes('rainclassroom') || h.includes('xuetangx') || h.includes('zhihuishu') || h.includes('icourse163') || h.includes('chaoxing') || h.includes('dashscope'))).toBe(true);
   });
 
   it('web_accessible_resources 不暴露 popup.js，仅 libs 且限定域名', () => {
@@ -74,6 +74,13 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     // runtime 注册模式下 CSS 不在 manifest，由 background 注册时引用 css: ['content-scripts/content.css']
     expect(existsSync(resolve(manifestPath, '../content-scripts/content.js'))).toBe(true);
     expect(existsSync(resolve(manifestPath, '../content-scripts/content.css'))).toBe(true);
+  });
+
+  it('D3：offscreen OCR 文档产物存在，CSP 放行 Tesseract CDN', () => {
+    expect(existsSync(resolve(manifestPath, '../offscreen.html'))).toBe(true);
+    const csp: string = manifest.content_security_policy?.extension_pages ?? '';
+    expect(csp).toContain('https://cdn.jsdelivr.net');
+    expect(csp).toContain('https://tessdata.projectnaptha.com');
   });
 });
 

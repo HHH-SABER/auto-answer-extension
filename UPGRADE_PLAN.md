@@ -94,7 +94,7 @@
 | ~~C3~~ | ✅ Firefox 构建（MV2）已完成（2026-09-11，v1.9.0：双目标 manifest 生成 + gecko id + 权限合并 + 产物断言） | — |
 | B3 | 平台适配器框架（每平台一模块，启发式降为兜底） | ~~2-3 天~~ ✅ 已完成（2026-09-12，v1.14.0：core/adapters/ 五模块 + 注册表 + 检测链路三级化，yt-* 家族迁出通用列表） |
 | ~~D2~~ | ✅ 同页多题批量合并 + 分级模型已完成（2026-09-11，v1.9.0：批量上限 5 题 + plus→max 自动升级） | — |
-| D3 | OCR 迁移 offscreen document（若 A1 后仍保留本地兜底） | 2 天 |
+| ~~D3~~ | ✅ OCR 迁移 offscreen document 已完成（2026-09-12，v1.15.0：content 截图 + offscreen Tesseract + 90s 空闲关闭 + Firefox 页内回退） | — |
 | E3 | i18n（zh/en）+ 面板暗色模式 | 1-2 天 |
 
 ---

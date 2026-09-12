@@ -11,6 +11,7 @@ import { rainclassroomAdapter } from './rainclassroom';
 import { xuetangxAdapter } from './xuetangx';
 import { zhihuishuAdapter } from './zhihuishu';
 import { icourse163Adapter } from './icourse163';
+import { chaoxingAdapter } from './chaoxing';
 
 export type { PlatformAdapter } from './types';
 
@@ -20,6 +21,7 @@ const ADAPTER_LIST: PlatformAdapter[] = [
   xuetangxAdapter,
   zhihuishuAdapter,
   icourse163Adapter,
+  chaoxingAdapter,
 ];
 
 /** 按平台 ID 取适配器（找不到返回 null） */

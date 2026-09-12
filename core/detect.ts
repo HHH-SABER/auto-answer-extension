@@ -29,6 +29,7 @@ const LEARNING_PLATFORM_DOMAINS = [
   'xuetangx.com',
   'zhihuishu.com',
   'icourse163.org',
+  'chaoxing.com',
 ];
 
 export function isSupportedLearningPage(): boolean {

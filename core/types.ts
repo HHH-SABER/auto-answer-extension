@@ -72,6 +72,9 @@ export type ExtensionMessage =
     }
   | { type: 'GET_STATUS' }
   | { type: 'TOGGLE_EXTENSION'; enabled: boolean }
+  // ---- RPC（content → background → offscreen，D3 OCR 兜底链路） ----
+  | { type: 'OCR_OFFSCREEN_REQUEST'; imageDataUrl: string }
+  | { type: 'OFFSCREEN_OCR'; imageDataUrl: string }
   // ---- 通知（background → popup / content） ----
   | { type: 'STATUS_CHANGED'; enabled: boolean }
   // ---- 通知（popup → content） ----
@@ -97,6 +100,9 @@ export interface RpcResponseMap {
   GET_ANSWER: RpcResult<AnswerResult>;
   /** D2：批量结果与输入顺序对齐；null = 该题未解析出（内容由调用方兜底展示） */
   GET_ANSWER_BATCH: RpcResult<Array<AnswerResult | null>>;
+  /** D3：offscreen OCR（content → background → offscreen 代理） */
+  OCR_OFFSCREEN_REQUEST: RpcResult<{ text: string }>;
+  OFFSCREEN_OCR: RpcResult<{ text: string }>;
   SAVE_TO_BANK: RpcResult<true>;
   GET_STATUS: { enabled: boolean };
   TOGGLE_EXTENSION: RpcResult<true>;

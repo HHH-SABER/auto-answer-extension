@@ -5,6 +5,22 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.15.0] - 2026-09-12
+
+### 新增平台：超星学习通 + D3：OCR 迁移 offscreen document
+
+#### 新增平台：超星学习通（chaoxing.com）
+- B3 框架首个新增平台验证：PLATFORMS 注册 + `adapters/chaoxing.ts`（`.TiMu .Zy_TItle` 题干 / `.Zy_ulTop li` 选项等，依据公开结构推断 verified=false，未命中自动回落）+ detect 域名表 + content/wxt matches 同步；options 平台管理 UI 自动出现「超星学习通」开关。
+
+#### D3：OCR 迁移 offscreen document
+- **新链路**：content 截图（html2canvas 需页面 DOM，保留）→ background `OCR_OFFSCREEN_REQUEST` → 按需创建 offscreen document（`chrome.offscreen`，WORKERS 理由）→ offscreen 执行 Tesseract（`OFFSCREEN_OCR`）→ 回传文本。识别重活不再占用学习页面主线程，且不受页面 CSP 限制（旧行为在严格 CSP 站点直接失败）。
+- **生命周期**：offscreen 单实例按需创建，空闲 90s 自动关闭；Firefox MV2 无 offscreen API → 自动回退页内识别（旧行为保留为兜底路径）。
+- **CSP**：扩展页放行 Tesseract worker/wasm（cdn.jsdelivr.net，script-src+connect-src）与语言包（tessdata.projectnaptha.com，connect-src）；扩展页产物含 `offscreen.html`。
+- ocr.ts 重构：`captureOCRCanvas`（截图，allowTaint 改 false 以支持 toDataURL）/ `runOcrOnCanvas`（预处理+多 PSM 择优）/ `dataUrlToCanvas` 可独立复用；修复预处理循环变量笔误。
+
+#### 测试
+- build.test 新增 D3 断言（offscreen.html 产物 + CSP CDN 放行），host_permissions 7→8（含 chaoxing）；adapters.test 域名解析补 chaoxing；全量 231→232；tsc 0 / lint 0 / 双目标构建成功。OCR 运行时链路需浏览器内人工验证（Tesseract worker 无法 headless 单测）。
+
 ## [1.14.0] - 2026-09-12
 
 ### B3：平台适配器框架（每平台一模块，启发式降为兜底）

@@ -1,7 +1,14 @@
 /**
- * OCR 兜底识别（题目 DOM 文本过短时使用）。
- * 注意：Tesseract worker 与语言数据默认从 CDN 拉取，受目标站 CSP 限制时可能失败——
- * 该模块仅作为 DOM 提取失败后的兜底，P2 计划迁移到 offscreen document 并改用多模态模型。
+ * OCR 识别（题干/选项文本过短时兜底）。
+ *
+ * D3 架构（Chrome MV3）：
+ *   1. 内容脚本仅负责 html2canvas 截图（需要页面 DOM，无法迁移）
+ *   2. Tesseract 识别重活迁至 offscreen document（extension origin，不受页面 CSP 限制，不占页面主线程）
+ *      链路：content → background（OCR_OFFSCREEN_REQUEST）→ offscreen（OFFSCREEN_OCR）→ 回传
+ *   3. Firefox MV2 / offscreen 失败 → 回退页内识别（旧行为，worker/语言包走 CDN、受页面 CSP 制约）
+ *
+ * Tesseract worker 与语言数据默认从 CDN 拉取（jsdelivr / tessdata.projectnaptha.com），
+ * offscreen 文档的 CSP 已放行这两个域（见 wxt.config.ts）。
  */
 import { browser } from 'wxt/browser';
 import { toGrayscale, adaptiveThreshold, medianFilter3 } from './threshold';
@@ -67,6 +74,51 @@ export async function captureElementImage(element: Element, scale = 2): Promise<
   }
 }
 
+/**
+ * OCR 截图（scale 3 抓更大容器以处理碎片化文本）。
+ * 允许污染必须关闭：D3 后截图需要 toDataURL 传给 offscreen。
+ */
+async function captureOCRCanvas(element: Element): Promise<HTMLCanvasElement | null> {
+  try {
+    await loadHtml2Canvas();
+
+    // 尝试捕获更大的容器以处理碎片化文本
+    let targetElement = element;
+    if (element.classList.contains('question-container')) {
+      const parentContainer =
+        element.closest('.question-main') ??
+        element.closest('.yt-question') ??
+        element.closest('.question-wrapper');
+      if (parentContainer) targetElement = parentContainer;
+    }
+
+    return await window.html2canvas!(targetElement, {
+      scale: 3,
+      backgroundColor: '#ffffff',
+      logging: false,
+      useCORS: true,
+      imageTimeout: 8000,
+      removeContainer: true,
+      allowTaint: false,
+      ignoreElements: (el: Element) => {
+        const htmlEl = el as HTMLElement;
+        return (
+          htmlEl.style.visibility === 'hidden' ||
+          htmlEl.style.display === 'none' ||
+          el.classList.contains('hide') ||
+          el.classList.contains('hidden') ||
+          el.classList.contains('overlay') ||
+          el.classList.contains('auto-answer-toast') ||
+          el.id === 'aa-panel-host'
+        );
+      },
+    });
+  } catch (error) {
+    console.error('[ocr] OCR 截图失败:', error);
+    return null;
+  }
+}
+
 /** 图像预处理：灰度化 → 积分图自适应二值化 → 中值滤波（纯函数见 core/threshold.ts） */
 export function preprocessImage(canvas: HTMLCanvasElement): HTMLCanvasElement {
   const ctx = canvas.getContext('2d')!;
@@ -92,77 +144,83 @@ export function preprocessImage(canvas: HTMLCanvasElement): HTMLCanvasElement {
   return canvas;
 }
 
-/** 对元素截图并 OCR，返回识别文本（失败返回空字符串） */
-export async function recognizeTextWithOCR(element: Element): Promise<string> {
-  try {
-    const Tesseract = await loadTesseract();
-    await loadHtml2Canvas();
+/** 在当前文档跑 Tesseract 识别（预处理 + 多 PSM 择优）；需已加载 tesseract.min.js */
+export async function runOcrOnCanvas(canvas: HTMLCanvasElement): Promise<string> {
+  const Tesseract = await loadTesseract();
+  const processedCanvas = preprocessImage(canvas);
 
-    // 尝试捕获更大的容器以处理碎片化文本
-    let targetElement = element;
-    if (element.classList.contains('question-container')) {
-      const parentContainer =
-        element.closest('.question-main') ??
-        element.closest('.yt-question') ??
-        element.closest('.question-wrapper');
-      if (parentContainer) targetElement = parentContainer;
-    }
+  const pageSegModes = [
+    Tesseract.PSM.SINGLE_BLOCK,
+    Tesseract.PSM.SINGLE_COLUMN,
+    Tesseract.PSM.SINGLE_LINE,
+    Tesseract.PSM.AUTO_OSD,
+  ];
 
-    const canvas = await window.html2canvas!(targetElement, {
-      scale: 3,
-      backgroundColor: '#ffffff',
-      logging: false,
-      useCORS: true,
-      imageTimeout: 8000,
-      removeContainer: true,
-      allowTaint: true,
-      ignoreElements: (el: Element) => {
-        const htmlEl = el as HTMLElement;
-        return (
-          htmlEl.style.visibility === 'hidden' ||
-          htmlEl.style.display === 'none' ||
-          el.classList.contains('hide') ||
-          el.classList.contains('hidden') ||
-          el.classList.contains('overlay')
-        );
-      },
-    });
+  let bestText = '';
+  let bestScore = 0;
 
-    const processedCanvas = preprocessImage(canvas);
-
-    const pageSegModes = [
-      Tesseract.PSM.SINGLE_BLOCK,
-      Tesseract.PSM.SINGLE_COLUMN,
-      Tesseract.PSM.SINGLE_LINE,
-      Tesseract.PSM.AUTO_OSD,
-    ];
-
-    let bestText = '';
-    let bestScore = 0;
-
-    for (const psm of pageSegModes) {
-      try {
-        const result = await Tesseract.recognize(processedCanvas, 'chi_sim+eng', {
-          tessedit_pageseg_mode: psm,
-          oem: Tesseract.OEM.DEFAULT,
-          timeout: 60000,
-        });
-        const textLength = result.data.text.trim().length;
-        const avgConfidence = result.data.confidence;
-        const qualityScore = textLength * avgConfidence;
-        if (qualityScore > bestScore) {
-          bestScore = qualityScore;
-          bestText = result.data.text;
-        }
-        if (avgConfidence > 80 && textLength > 5) break;
-      } catch {
-        continue;
+  for (const psm of pageSegModes) {
+    try {
+      const result = await Tesseract.recognize(processedCanvas, 'chi_sim+eng', {
+        tessedit_pageseg_mode: psm,
+        oem: Tesseract.OEM.DEFAULT,
+        timeout: 60000,
+      });
+      const textLength = result.data.text.trim().length;
+      const avgConfidence = result.data.confidence;
+      const qualityScore = textLength * avgConfidence;
+      if (qualityScore > bestScore) {
+        bestScore = qualityScore;
+        bestText = result.data.text;
       }
+      if (avgConfidence > 80 && textLength > 5) break;
+    } catch {
+      continue;
     }
-
-    return bestText;
-  } catch (error) {
-    console.error('[OCR] 识别失败:', error);
-    return '';
   }
+
+  return bestText;
+}
+
+/** dataURL → Canvas（offscreen 侧接收截图用） */
+export async function dataUrlToCanvas(dataUrl: string): Promise<HTMLCanvasElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext('2d')!.drawImage(img, 0, 0);
+      resolve(canvas);
+    };
+    img.onerror = () => reject(new Error('OCR 图片解码失败'));
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * 对元素做 OCR，返回识别文本（失败返回空字符串）。
+ * D3：offscreen 优先（extension origin，不受页面 CSP 限制），失败/不支持回退页内识别。
+ */
+export async function recognizeTextWithOCR(element: Element): Promise<string> {
+  const canvas = await captureOCRCanvas(element);
+  if (!canvas) return '';
+
+  // 1) offscreen 优先（Chrome MV3）
+  try {
+    const imageDataUrl = canvas.toDataURL('image/png');
+    const response = (await browser.runtime.sendMessage({
+      type: 'OCR_OFFSCREEN_REQUEST',
+      imageDataUrl,
+    })) as { success?: boolean; result?: { text?: string }; error?: string } | null;
+    if (response?.success && typeof response.result?.text === 'string') {
+      return response.result.text;
+    }
+    console.warn('[ocr] offscreen OCR 失败，回退页内识别:', response?.error ?? '无响应');
+  } catch (err) {
+    console.warn('[ocr] offscreen OCR 不可用，回退页内识别:', err);
+  }
+
+  // 2) 页内识别兜底（Firefox MV2 / offscreen 异常）
+  return runOcrOnCanvas(canvas);
 }

@@ -11,7 +11,9 @@ import 'fake-indexeddb/auto'; // main.ts → question-bank 模块加载即建 ID
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ENABLED_PLATFORMS_KEY } from '../core/platforms';
+import { ENABLED_PLATFORMS_KEY, PLATFORMS } from '../core/platforms';
+
+const PLATFORM_COUNT = PLATFORMS.length;
 
 const stores = vi.hoisted(() => {
   const makeArea = () => {
@@ -225,9 +227,9 @@ describe('UI 改版端到端：未保存标记动线', () => {
     firstRow!.dispatchEvent(new Event('change'));
 
     expect(el('save-btn').classList.contains('is-dirty')).toBe(false);
-    // 即时落盘：sync 中平台列表更新为 4 个
+    // 即时落盘：sync 中平台列表更新为「全部 - 1」个
     const enabled = stores.sync.data[ENABLED_PLATFORMS_KEY] as string[];
-    expect(enabled).toHaveLength(4);
+    expect(enabled).toHaveLength(PLATFORM_COUNT - 1);
   });
 });
 
