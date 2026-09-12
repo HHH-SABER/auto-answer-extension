@@ -76,11 +76,17 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(existsSync(resolve(manifestPath, '../content-scripts/content.css'))).toBe(true);
   });
 
-  it('D3：offscreen OCR 文档产物存在，CSP 放行 Tesseract CDN', () => {
+  it('D3：offscreen OCR 文档产物存在，CSP 合法且放行 tessdata 语言包', () => {
     expect(existsSync(resolve(manifestPath, '../offscreen.html'))).toBe(true);
     const csp: string = manifest.content_security_policy?.extension_pages ?? '';
-    expect(csp).toContain('https://cdn.jsdelivr.net');
-    expect(csp).toContain('https://tessdata.projectnaptha.com');
+    // MV3 硬性要求：script-src 不得含任何远程主机（否则整个扩展拒绝加载，v1.16.0 曾踩坑）
+    expect(csp).toContain("'wasm-unsafe-eval'"); // Tesseract wasm 编译所需
+    expect(csp).toContain('https://tessdata.projectnaptha.com'); // 语言包数据拉取（connect-src）
+    expect(csp).not.toContain('cdn.jsdelivr.net');
+    expect(csp).not.toMatch(/script-src[^;]*https:\/\//); // script-src 无任何远程源
+    // worker/core 本地打包产物随 public/ 复制
+    expect(existsSync(resolve(manifestPath, '../libs/tesseract/worker.min.js'))).toBe(true);
+    expect(existsSync(resolve(manifestPath, '../libs/tesseract/tesseract-core.wasm.js'))).toBe(true);
   });
 });
 

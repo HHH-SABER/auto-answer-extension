@@ -33,8 +33,8 @@ const PROVIDER_API_ORIGINS = [
   'http://127.0.0.1:*',
 ];
 
-/** D3：Tesseract worker/wasm 与语言包 CDN（offscreen document 拉取用） */
-const TESSERACT_CSP_HOSTS = ['https://cdn.jsdelivr.net', 'https://tessdata.projectnaptha.com'];
+/** D3：Tesseract 语言包 CDN（仅 connect-src 数据拉取；worker/wasm core 已本地打包到 libs/tesseract/） */
+const TESSDATA_CSP_HOST = 'https://tessdata.projectnaptha.com';
 
 export default defineConfig({
   // Firefox AMO 数据收集声明警告：个人工具不涉及，抑制
@@ -75,10 +75,12 @@ export default defineConfig({
       },
     },
     // Firefox MV2 的 CSP 为字符串形态（WXT 转换），仅 Chrome MV3 用对象形态
+    // MV3：script-src 禁止任何远程主机（远程托管代码政策），wasm 编译需 'wasm-unsafe-eval'；
+    // Tesseract worker/core 已本地化，语言包走 connect-src 数据拉取
     ...(manifestVersion === 3
       ? {
           content_security_policy: {
-            extension_pages: `default-src 'self'; script-src 'self' ${TESSERACT_CSP_HOSTS[0]}; object-src 'self'; connect-src ${PROVIDER_API_ORIGINS.join(' ')} ${TESSERACT_CSP_HOSTS.join(' ')}; frame-src 'none'`,
+            extension_pages: `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src ${PROVIDER_API_ORIGINS.join(' ')} ${TESSDATA_CSP_HOST}; frame-src 'none'`,
           },
         }
       : {

@@ -5,6 +5,20 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.16.1] - 2026-09-12
+
+### 热修：MV3 CSP 违规导致扩展无法加载
+
+#### 问题
+Chrome 加载清单时报 `Insecure CSP value "https://cdn.jsdelivr.net" in directive 'script-src'`——v1.15.0 为 offscreen OCR 放行 Tesseract CDN 时，把远程主机放进了 `script-src`。MV3 硬性禁止 extension_pages 的 script-src 含任何远程主机（远程托管代码政策），违反 = **整个扩展拒绝加载**。该错误仅在浏览器加载清单时校验，构建期与既有断言均无法发现。
+
+#### 修复
+- **CSP 回归合法**：`script-src 'self' 'wasm-unsafe-eval'`（无任何远程主机；`'wasm-unsafe-eval'` 为 Tesseract wasm 编译所需）；`connect-src` 仅保留 tessdata 语言包数据拉取（数据拉取不受远程代码政策限制）。
+- **Tesseract worker/wasm core 本地打包**：下载 v4.1.1 配套的 `worker.min.js` 与 `tesseract-core[-simd].wasm.js`（@tesseract.js-core 5.0.0，~9.5MB）到 `public/libs/tesseract/`；`runOcrOnCanvas` 显式传 `workerPath/corePath/langPath` 并关闭 `workerBlobURL`（blob: worker 会被 script-src 拦截）。附带收益：OCR 零脚本外网依赖，语言包为唯一运行时数据请求。
+
+#### 测试
+- build.test D3 断言升级为合法性守门：script-src 无任何远程源（正则）、含 `'wasm-unsafe-eval'` 与 tessdata、本地 worker/core 产物存在。全量 256 用例；tsc 0 / lint 0 / 双目标构建成功（.output 清单 CSP 已人工复核）。
+
 ## [1.16.0] - 2026-09-12
 
 ### E3：i18n（zh/en）+ 面板暗色模式（路线图收官）

@@ -144,10 +144,19 @@ export function preprocessImage(canvas: HTMLCanvasElement): HTMLCanvasElement {
   return canvas;
 }
 
-/** 在当前文档跑 Tesseract 识别（预处理 + 多 PSM 择优）；需已加载 tesseract.min.js */
+/** 在当前文档跑 Tesseract 识别（预处理 + 多 PSM 择优）；需已加载 tesseract.min.js。
+ *  worker/core 本地打包（libs/tesseract/，走 extension origin 满足 script-src 'self'），
+ *  语言包走 tessdata CDN（connect-src 数据拉取）；workerBlobURL 关闭以避免 blob: worker 被 CSP 拦截。 */
 export async function runOcrOnCanvas(canvas: HTMLCanvasElement): Promise<string> {
   const Tesseract = await loadTesseract();
   const processedCanvas = preprocessImage(canvas);
+
+  const tesseractOptions = {
+    workerPath: browser.runtime.getURL('/libs/tesseract/worker.min.js'),
+    corePath: browser.runtime.getURL('/libs/tesseract/tesseract-core.wasm.js'),
+    langPath: 'https://tessdata.projectnaptha.com/4.0.0',
+    workerBlobURL: false,
+  };
 
   const pageSegModes = [
     Tesseract.PSM.SINGLE_BLOCK,
@@ -162,6 +171,7 @@ export async function runOcrOnCanvas(canvas: HTMLCanvasElement): Promise<string>
   for (const psm of pageSegModes) {
     try {
       const result = await Tesseract.recognize(processedCanvas, 'chi_sim+eng', {
+        ...tesseractOptions,
         tessedit_pageseg_mode: psm,
         oem: Tesseract.OEM.DEFAULT,
         timeout: 60000,
