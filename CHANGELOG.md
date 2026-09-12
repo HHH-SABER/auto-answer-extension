@@ -5,6 +5,14 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.16.3] - 2026-09-12
+
+### 审查遗留项 R1：纵深防御域名匹配统一为精确后缀
+
+- **修复**（REVIEW_AUDIT R1）：`isSupportedLearningPage` 由 `url.includes(domain)` 子串判断改为 `hostnameMatchesLearningPlatform` 精确后缀匹配（与 core/adapters 域名解析一致）——消除 `notyuketang.cn` / `yuketang.cn.evil.com` 类相似域误判面（纵深防御层）。抽纯函数可单测。
+- **测试**：新增 core/detect-matches.test.ts 4 用例（8 平台主域/子域命中、相似子域前缀反例、不相关域名/空输入、大小写）。全量 256→260。
+- 全量 260 用例 / tsc / eslint / 双目标构建 0 错误。
+
 ## [1.16.2] - 2026-09-12
 
 ### 全面系统审查：功能缺陷修复 + 性能优化

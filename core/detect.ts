@@ -32,9 +32,20 @@ const LEARNING_PLATFORM_DOMAINS = [
   'chaoxing.com',
 ];
 
+/**
+ * hostname 是否属于目标学习平台（精确后缀匹配，与 core/adapters 的域名解析一致）。
+ * 纯函数可单测；R1 审查项：替代旧的 url.includes 子串判断（后者可被 notyuketang.cn 类相似域误判）。
+ */
+export function hostnameMatchesLearningPlatform(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return LEARNING_PLATFORM_DOMAINS.some(
+    (domain) => h === domain || h.endsWith(`.${domain}`),
+  );
+}
+
 export function isSupportedLearningPage(): boolean {
-  const url = window.location.href;
-  return LEARNING_PLATFORM_DOMAINS.some((domain) => url.includes(domain));
+  const hostname = window.location.hostname;
+  return hostnameMatchesLearningPlatform(hostname);
 }
 
 const QUESTION_KEYWORDS = [
