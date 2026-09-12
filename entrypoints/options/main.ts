@@ -11,6 +11,17 @@ const PROVIDER_IDS: ProviderId[] = ['qwen', 'deepseek', 'moonshot', 'glm', 'cust
 /** 独立视觉供应商可选项（deepseek 无视觉模型，不在列） */
 const VISION_PROVIDER_IDS: ProviderId[] = ['qwen', 'moonshot', 'glm', 'custom'];
 
+/** 各供应商的密钥获取入口（UI 提示；随解析供应商切换） */
+const KEY_HINTS: Record<ProviderId, string> = {
+  qwen: '获取通义千问API密钥: <a href="https://dashscope.console.aliyun.com/overview" target="_blank" rel="noreferrer">DashScope 控制台</a>',
+  deepseek:
+    '获取 DeepSeek API密钥: <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">DeepSeek 开放平台</a>',
+  moonshot:
+    '获取 Kimi API密钥: <a href="https://platform.moonshot.cn/console/api-keys" target="_blank" rel="noreferrer">Moonshot 开放平台</a>',
+  glm: '获取智谱 API密钥: <a href="https://open.bigmodel.cn/usercenter/apikeys" target="_blank" rel="noreferrer">BigModel 控制台</a>',
+  custom: '自定义供应商的密钥由你的服务提供方发放',
+};
+
 const elements = {
   apiEnabledCheckbox: document.getElementById('api-enabled') as HTMLInputElement,
   providerIdSelect: document.getElementById('provider-id') as HTMLSelectElement,
@@ -19,6 +30,8 @@ const elements = {
   modelNameInput: document.getElementById('model-name') as HTMLInputElement,
   modelStatusEl: document.getElementById('model-status') as HTMLElement,
   apiKeyInput: document.getElementById('api-key') as HTMLInputElement,
+  apiKeyHint: document.getElementById('api-key-hint') as HTMLElement,
+  extVersion: document.getElementById('ext-version') as HTMLElement,
   enableLocalDbCheckbox: document.getElementById('enable-local-db') as HTMLInputElement,
   tieredModelCheckbox: document.getElementById('tiered-model-enabled') as HTMLInputElement,
   visionEnabledCheckbox: document.getElementById('vision-enabled') as HTMLInputElement,
@@ -182,6 +195,14 @@ function updateSectionVisibility(): void {
   elements.localVisionSection.style.display = elements.localVisionEnabledCheckbox.checked ? 'block' : 'none';
 }
 
+/** 密钥获取提示随解析供应商切换 */
+function updateKeyHint(): void {
+  const providerId = PROVIDER_IDS.includes(elements.providerIdSelect.value as ProviderId)
+    ? (elements.providerIdSelect.value as ProviderId)
+    : 'qwen';
+  elements.apiKeyHint.innerHTML = KEY_HINTS[providerId];
+}
+
 async function loadSettings(): Promise<void> {
   const settings = await getSettings();
   elements.apiEnabledCheckbox.checked = settings.useThirdPartyAPI;
@@ -206,6 +227,7 @@ async function loadSettings(): Promise<void> {
   updateSectionVisibility();
   updateVisionStatus();
   updateModelCapabilityStatuses();
+  updateKeyHint();
 
   // 顺带展示题库规模
   try {
@@ -281,6 +303,8 @@ async function save(): Promise<void> {
   const { isEnabled: _isEnabled, maxRetries: _maxRetries, ...persisted } = settings;
   await saveSettings(persisted);
   updateVisionStatus();
+  updateModelCapabilityStatuses();
+  elements.saveBtn.classList.remove('is-dirty');
   showStatus('设置已保存', true);
 
   const apiConfigured =
@@ -402,10 +426,23 @@ async function loadPlatforms(): Promise<void> {
 document.addEventListener('DOMContentLoaded', () => {
   elements.saveBtn.addEventListener('click', save);
 
+  // 版本徽章（取自 manifest，避免手写漂移）
+  elements.extVersion.textContent = `v${browser.runtime.getManifest().version}`;
+
+  // 未保存标记：任意配置字段变更 → 保存按钮出现小圆点（平台开关即时生效，不计入）
+  const markDirty = (e: Event) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('#platform-list')) return;
+    elements.saveBtn.classList.add('is-dirty');
+  };
+  document.querySelector('.container')?.addEventListener('input', markDirty);
+  document.querySelector('.container')?.addEventListener('change', markDirty);
+
   const refreshUi = () => {
     updateSectionVisibility();
     updateVisionStatus();
     updateModelCapabilityStatuses();
+    updateKeyHint();
   };
   elements.providerIdSelect.addEventListener('change', refreshUi);
   elements.visionIndependentCheckbox.addEventListener('change', refreshUi);

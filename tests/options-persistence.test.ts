@@ -46,6 +46,8 @@ vi.mock('wxt/browser', () => ({
   browser: {
     storage: { sync: stores.sync, local: stores.local },
     permissions: stores.permissions,
+    // main.ts 页头版本徽章读取 manifest 版本
+    runtime: { getManifest: vi.fn(() => ({ version: '0.0.0-test' })) },
   },
 }));
 

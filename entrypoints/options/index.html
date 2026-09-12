@@ -8,154 +8,239 @@
 </head>
 <body>
     <div class="container">
-        <h1>智能题库助手设置</h1>
-
-        <label>
-            <input type="checkbox" id="api-enabled">
-            启用第三方API解析
-        </label>
-        <div class="note">使用第三方AI API增强解析能力</div>
-
-        <label for="provider-id">解析供应商</label>
-        <select id="provider-id">
-            <option value="qwen">通义千问</option>
-            <option value="deepseek">DeepSeek</option>
-            <option value="moonshot">Moonshot Kimi</option>
-            <option value="glm">智谱 GLM</option>
-            <option value="custom">自定义（OpenAI 兼容）</option>
-        </select>
-        <div class="note">切换供应商后首次保存时会请求对应域名的访问授权；模型是否支持图片以「模型名称」旁的实时判定为准</div>
-
-        <div id="custom-api-section" style="display:none;">
-            <label for="custom-base-url">自定义 baseURL</label>
-            <input type="text" id="custom-base-url" placeholder="https://example.com/v1">
-            <div class="note">OpenAI 兼容 baseURL（不含 /chat/completions）</div>
-        </div>
-
-        <label for="model-name">模型名称</label>
-            <input type="text" id="model-name" placeholder="留空使用预设默认（如 qwen-max / deepseek-chat）">
-            <div id="model-status" class="model-status"></div>
-
-        <label for="api-key">API密钥</label>
-        <input type="password" id="api-key" placeholder="请输入您的API密钥">
-        <div class="note">获取通义千问API密钥: <a href="https://dashscope.console.aliyun.com/overview" target="_blank">DashScope控制台</a></div>
-        <div class="note"><strong>注意:</strong> 密钥仅保存在本机浏览器（storage.local），不随账号云同步，也不会上传到任何服务器。</div>
-
-        <label>
-            <input type="checkbox" id="enable-local-db">
-            启用本地题库
-        </label>
-        <div class="note">使用本地题库（IndexedDB）进行快速匹配，命中后无需调用API</div>
-
-        <label>
-            <input type="checkbox" id="tiered-model-enabled">
-            启用分级模型（推荐）
-        </label>
-        <div class="note">日常请求使用便宜模型，答案与选项不匹配时自动升级强模型重答一次，兼顾成本与质量；自定义/本地供应商不支持分级</div>
-
-        <hr>
-        <h2>视觉模型 API</h2>
-        <div class="note">视觉链路与解析供应商解耦：解析模型无多模态能力（如 DeepSeek）时，可接入独立视觉 API 或本地视觉模型</div>
-
-        <label>
-            <input type="checkbox" id="vision-enabled">
-            启用图片题视觉识别
-        </label>
-        <div class="note">题干为图片时自动截图发送给视觉模型识别（费用较高，仅图片题触发）；关闭后图片题回退到本地 OCR</div>
-
-        <label>
-            <input type="checkbox" id="vision-independent">
-            接入独立视觉 API（与解析供应商解耦）
-        </label>
-        <div class="note">图片题改由下方独立配置的视觉供应商识别，与解析模型互不影响</div>
-
-        <div id="vision-independent-section" style="display:none;">
-            <label for="vision-provider-id">视觉供应商</label>
-            <select id="vision-provider-id">
-                <option value="qwen">通义千问</option>
-                <option value="moonshot">Moonshot Kimi</option>
-                <option value="glm">智谱 GLM</option>
-                <option value="custom">自定义（OpenAI 兼容）</option>
-            </select>
-            <div id="vision-custom-section" style="display:none;">
-                <label for="vision-custom-base-url">视觉 baseURL</label>
-                <input type="text" id="vision-custom-base-url" placeholder="https://example.com/v1">
-                <div class="note">OpenAI 兼容 baseURL（不含 /chat/completions）</div>
+        <header class="page-header">
+            <div>
+                <h1>智能题库助手</h1>
+                <p class="page-subtitle">学习辅助 · 答案与解析参考</p>
             </div>
-            <label for="vision-api-key">视觉 API 密钥</label>
-            <input type="password" id="vision-api-key" placeholder="该视觉供应商的密钥">
-            <div class="note"><strong>注意:</strong> 密钥仅保存在本机浏览器（storage.local），不随账号云同步</div>
-        </div>
+            <span class="version-badge" id="ext-version"></span>
+        </header>
 
-        <label for="vision-model">视觉模型名称（跟随解析供应商/独立接入时，留空使用预设）</label>
-        <input type="text" id="vision-model" placeholder="如 qwen-vl-plus / glm-4.6v-flash">
-        <div id="vision-model-status" class="model-status"></div>
+        <main class="cards">
+            <!-- ======== 解析设置 ======== -->
+            <section class="card" aria-labelledby="sec-parse">
+                <h2 id="sec-parse">解析设置</h2>
+                <p class="card-desc">选择模型供应商并填写密钥，识别题目后给出答案与解析</p>
 
-        <div id="vision-status" class="vision-status"></div>
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="api-enabled" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title">启用 API 解析</span>
+                            <span class="switch-desc">关闭后仅使用本地题库与 OCR 兜底</span>
+                        </span>
+                    </label>
+                </div>
 
-        <hr>
-        <h2>本地模型接入</h2>
-        <div class="note">接入本地部署的 OpenAI 兼容服务（Ollama / LM Studio / vLLM 等），可单独或同时启用；开启后优先于上方云供应商配置，且无需 API 密钥</div>
+                <div class="field-group">
+                    <label class="field-label" for="provider-id">解析供应商</label>
+                    <select id="provider-id">
+                        <option value="qwen">通义千问（DashScope）</option>
+                        <option value="deepseek">DeepSeek</option>
+                        <option value="moonshot">Moonshot Kimi</option>
+                        <option value="glm">智谱 GLM（BigModel）</option>
+                        <option value="custom">自定义（OpenAI 兼容）</option>
+                    </select>
+                    <div class="note">首次保存时会请求对应域名的访问授权；模型是否支持图片以「模型名称」旁的实时判定为准</div>
+                </div>
 
-        <label>
-            <input type="checkbox" id="local-parse-enabled">
-            启用本地解析模型
-        </label>
-        <div id="local-parse-section" style="display:none;">
-            <label for="local-parse-base-url">本地解析端点</label>
-            <input type="text" id="local-parse-base-url" placeholder="http://127.0.0.1:11434/v1（Ollama）/ http://127.0.0.1:1234/v1（LM Studio）">
-            <label for="local-parse-model">解析模型名</label>
-            <input type="text" id="local-parse-model" placeholder="如 qwen2.5:7b / deepseek-r1:8b">
-            <button type="button" id="test-local-parse-btn" class="test-btn">测试连接</button>
-            <span id="local-parse-test-result" class="test-result"></span>
-        </div>
+                <div id="custom-api-section" class="field-group" style="display:none;">
+                    <label class="field-label" for="custom-base-url">自定义 baseURL</label>
+                    <input type="text" id="custom-base-url" placeholder="https://example.com/v1">
+                    <div class="note">OpenAI 兼容 baseURL（不含 /chat/completions）</div>
+                </div>
 
-        <label>
-            <input type="checkbox" id="local-vision-enabled">
-            启用本地视觉模型（优先于独立视觉 API）
-        </label>
-        <div id="local-vision-section" style="display:none;">
-            <label for="local-vision-base-url">本地视觉端点</label>
-            <input type="text" id="local-vision-base-url" placeholder="http://127.0.0.1:11434/v1">
-            <label for="local-vision-model">本地视觉模型名</label>
-            <input type="text" id="local-vision-model" placeholder="如 qwen2.5vl:7b / minicpm-v:8b">
-            <button type="button" id="test-local-vision-btn" class="test-btn">测试连接</button>
-            <span id="local-vision-test-result" class="test-result"></span>
-        </div>
+                <div class="field-group">
+                    <label class="field-label" for="model-name">模型名称</label>
+                    <input type="text" id="model-name" placeholder="留空使用预设默认（如 qwen-max / deepseek-chat）">
+                    <div id="model-status" class="model-status"></div>
+                </div>
 
-        <button id="save-btn">保存设置</button>
+                <div class="field-group">
+                    <label class="field-label" for="api-key">API 密钥</label>
+                    <input type="password" id="api-key" placeholder="请输入您的API密钥">
+                    <div class="note" id="api-key-hint">获取通义千问API密钥: <a href="https://dashscope.console.aliyun.com/overview" target="_blank" rel="noreferrer">DashScope 控制台</a></div>
+                    <div class="note"><strong>注意:</strong> 密钥仅保存在本机浏览器（storage.local），不随账号云同步，也不会上传到任何服务器。</div>
+                </div>
 
-        <div id="status" class="status"></div>
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="tiered-model-enabled" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title">分级模型<span class="badge-recommend">推荐</span></span>
+                            <span class="switch-desc">日常用便宜模型，答案与选项不匹配时自动升级强模型重答；自定义/本地供应商不支持</span>
+                        </span>
+                    </label>
+                </div>
 
-        <hr>
-        <h2>平台注入管理</h2>
-        <div class="note">控制内容脚本注入到哪些学习平台；关闭后立即生效（已打开的页面需刷新）</div>
-        <div id="platform-list"></div>
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="enable-local-db" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title">本地题库</span>
+                            <span class="switch-desc">历史题目快速匹配，命中后无需调用 API</span>
+                        </span>
+                    </label>
+                </div>
+            </section>
 
-        <hr>
-        <h2>题库</h2>
-        <div class="note">
-            <a href="bank.html" target="_blank"><strong>打开题库管理 →</strong></a>
-            （搜索条目、错题本更正答案、今日复习、导出 JSON/CSV）
-        </div>
+            <!-- ======== 视觉模型 API ======== -->
+            <section class="card" aria-labelledby="sec-vision">
+                <h2 id="sec-vision">视觉模型 API</h2>
+                <p class="card-desc">题干为图片时截图发给视觉模型识别；可与解析供应商解耦</p>
 
-        <hr>
-        <h2>数据说明</h2>
-        <div class="note">
-            本工具的所有数据（设置、本地题库、答案缓存）<strong>仅保存在本机浏览器</strong>（IndexedDB 与
-            chrome.storage），不经过任何服务器，不上传、不收集你的答题数据与个人信息。
-            唯一的网络请求是：解析题目时，把题目文本发送给你自己配置的模型服务商（如通义千问）。
-        </div>
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="vision-enabled" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title">图片题视觉识别</span>
+                            <span class="switch-desc">仅图片题触发；关闭后图片题回退到本地 OCR</span>
+                        </span>
+                    </label>
+                </div>
 
-        <h2>使用提示</h2>
-        <div class="note">
-            本工具<strong>仅提供答案与解析，供学习参考</strong>，不自动填写、不自动提交。
-            请合理使用，并遵守所在平台的考试规则与诚信要求。
-            快捷键：<kbd>Alt+A</kbd> 重新识别 · <kbd>Alt+S</kbd> 启用/禁用（可在
-            chrome://extensions/shortcuts 修改）。
-        </div>
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="vision-independent" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title">独立视觉 API</span>
+                            <span class="switch-desc">解析模型无多模态能力（如 DeepSeek）时，用另一家供应商识图</span>
+                        </span>
+                    </label>
+                </div>
+
+                <div id="vision-independent-section" style="display:none;">
+                    <div class="field-group">
+                        <label class="field-label" for="vision-provider-id">视觉供应商</label>
+                        <select id="vision-provider-id">
+                            <option value="qwen">通义千问（DashScope）</option>
+                            <option value="moonshot">Moonshot Kimi</option>
+                            <option value="glm">智谱 GLM（BigModel）</option>
+                            <option value="custom">自定义（OpenAI 兼容）</option>
+                        </select>
+                    </div>
+                    <div id="vision-custom-section" class="field-group" style="display:none;">
+                        <label class="field-label" for="vision-custom-base-url">视觉 baseURL</label>
+                        <input type="text" id="vision-custom-base-url" placeholder="https://example.com/v1">
+                        <div class="note">OpenAI 兼容 baseURL（不含 /chat/completions）</div>
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="vision-api-key">视觉 API 密钥</label>
+                        <input type="password" id="vision-api-key" placeholder="该视觉供应商的密钥">
+                        <div class="note"><strong>注意:</strong> 密钥仅保存在本机浏览器（storage.local），不随账号云同步</div>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label class="field-label" for="vision-model">视觉模型名称</label>
+                    <input type="text" id="vision-model" placeholder="如 qwen-vl-plus / glm-4.6v-flash">
+                    <div class="note">跟随解析供应商/独立接入时，留空使用预设</div>
+                    <div id="vision-model-status" class="model-status"></div>
+                </div>
+
+                <div id="vision-status" class="vision-status"></div>
+            </section>
+
+            <!-- ======== 本地模型接入 ======== -->
+            <section class="card" aria-labelledby="sec-local">
+                <h2 id="sec-local">本地模型接入</h2>
+                <p class="card-desc">接入本地部署的 OpenAI 兼容服务（Ollama / LM Studio / vLLM 等），无需 API 密钥；开启后优先于云供应商</p>
+
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="local-parse-enabled" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title">本地解析模型</span>
+                            <span class="switch-desc">文字题由本地模型解析</span>
+                        </span>
+                    </label>
+                </div>
+                <div id="local-parse-section" style="display:none;">
+                    <div class="field-group">
+                        <label class="field-label" for="local-parse-base-url">本地解析端点</label>
+                        <input type="text" id="local-parse-base-url" placeholder="http://127.0.0.1:11434/v1（Ollama）">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="local-parse-model">解析模型名</label>
+                        <input type="text" id="local-parse-model" placeholder="如 qwen2.5:7b / deepseek-r1:8b">
+                    </div>
+                    <div class="field-group field-row">
+                        <button type="button" id="test-local-parse-btn" class="btn-secondary">测试连接</button>
+                        <span id="local-parse-test-result" class="test-result"></span>
+                    </div>
+                </div>
+
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="local-vision-enabled" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title">本地视觉模型</span>
+                            <span class="switch-desc">图片题由本地模型识别（优先于独立视觉 API）</span>
+                        </span>
+                    </label>
+                </div>
+                <div id="local-vision-section" style="display:none;">
+                    <div class="field-group">
+                        <label class="field-label" for="local-vision-base-url">本地视觉端点</label>
+                        <input type="text" id="local-vision-base-url" placeholder="http://127.0.0.1:11434/v1">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="local-vision-model">本地视觉模型名</label>
+                        <input type="text" id="local-vision-model" placeholder="如 qwen2.5vl:7b / minicpm-v:8b">
+                    </div>
+                    <div class="field-group field-row">
+                        <button type="button" id="test-local-vision-btn" class="btn-secondary">测试连接</button>
+                        <span id="local-vision-test-result" class="test-result"></span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ======== 平台注入管理 ======== -->
+            <section class="card" aria-labelledby="sec-platforms">
+                <h2 id="sec-platforms">平台注入管理</h2>
+                <p class="card-desc">控制内容脚本注入到哪些学习平台；关闭后立即生效（已打开的页面需刷新）</p>
+                <div id="platform-list"></div>
+            </section>
+
+            <!-- ======== 题库与数据 ======== -->
+            <section class="card" aria-labelledby="sec-data">
+                <h2 id="sec-data">题库与数据</h2>
+                <div class="field-group">
+                    <a class="bank-link" href="bank.html" target="_blank">打开题库管理 →</a>
+                    <div class="note">搜索条目、错题本更正答案、今日复习、导出 JSON/CSV</div>
+                </div>
+                <div class="field-group">
+                    <span class="field-label">数据说明</span>
+                    <div class="note">
+                        所有数据（设置、本地题库、答案缓存）<strong>仅保存在本机浏览器</strong>（IndexedDB 与
+                        chrome.storage），不经过任何服务器，不上传、不收集你的答题数据与个人信息。
+                        唯一的网络请求是：解析题目时，把题目文本发送给你自己配置的模型服务商。
+                    </div>
+                </div>
+                <div class="field-group">
+                    <span class="field-label">使用边界</span>
+                    <div class="note">
+                        本工具<strong>仅提供答案与解析，供学习参考</strong>，不自动填写、不自动提交。
+                        请合理使用，并遵守所在平台的考试规则与诚信要求。
+                    </div>
+                </div>
+                <div class="field-group">
+                    <span class="field-label">快捷键</span>
+                    <div class="note shortcut-list">
+                        <span><kbd>Alt+A</kbd> 重新识别</span>
+                        <span><kbd>Alt+S</kbd> 启用/禁用</span>
+                        <span>可在 <code>chrome://extensions/shortcuts</code> 修改</span>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer class="save-bar">
+            <div id="status" class="status" role="status"></div>
+            <button id="save-btn" class="btn-primary">保存设置</button>
+        </footer>
+
+        <script type="module" src="./main.ts"></script>
     </div>
-
-    <script type="module" src="./main.ts"></script>
 </body>
 </html>
