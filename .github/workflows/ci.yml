@@ -9,11 +9,11 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: 安装依赖
@@ -38,10 +38,10 @@ jobs:
       - name: 打包 zip
         run: npm run zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: chrome-mv3-zip
-          # .output 为点开头的隐藏目录，v4 默认排除隐藏文件，必须显式开启
+          # .output 为点开头的隐藏目录，默认排除隐藏文件，必须显式开启（v7 仍支持该输入）
           include-hidden-files: true
           path: .output/*.zip
           if-no-files-found: error
