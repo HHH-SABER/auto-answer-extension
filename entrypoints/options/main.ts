@@ -366,11 +366,12 @@ async function testLocalEndpoint(
 // ======================
 
 async function loadPlatforms(): Promise<void> {
+  const list = document.getElementById('platform-list');
+  if (!list) return; // 防御：宿主文档无平台列表（如多页面测试环境切换）时跳过
   const data = (await browser.storage.sync.get(ENABLED_PLATFORMS_KEY)) as Record<string, unknown>;
   const enabled = normalizeEnabledPlatforms(data[ENABLED_PLATFORMS_KEY]);
   const enabledSet = new Set(enabled);
 
-  const list = document.getElementById('platform-list')!;
   list.textContent = '';
   for (const platform of PLATFORMS) {
     const row = document.createElement('label');
