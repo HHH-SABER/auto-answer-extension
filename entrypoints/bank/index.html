@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>题库管理 - 智能题库助手</title>
+    <title data-i18n="bank.title">题库管理 - 智能题库助手</title>
     <link rel="stylesheet" href="./style.css">
 </head>
 <body>
     <div class="container">
         <header>
-            <h1>题库管理</h1>
+            <h1 data-i18n="bank.title">题库管理</h1>
             <div class="stats">
                 <span id="stat-total">总数 0</span>
                 <span id="stat-wrong" class="stat-wrong">错题 0</span>
@@ -18,23 +18,23 @@
         </header>
 
         <div class="toolbar">
-            <input type="search" id="search" placeholder="搜索题目或答案…">
+            <input type="search" id="search" data-i18n-placeholder="bank.searchPlaceholder" placeholder="搜索题目或答案…">
             <div class="filters">
-                <button class="filter-btn active" data-filter="all">全部</button>
-                <button class="filter-btn" data-filter="wrong">错题本</button>
-                <button class="filter-btn" data-filter="due">今日复习</button>
+                <button class="filter-btn active" data-filter="all" data-i18n="bank.filterAll">全部</button>
+                <button class="filter-btn" data-filter="wrong" data-i18n="bank.filterWrong">错题本</button>
+                <button class="filter-btn" data-filter="due" data-i18n="bank.filterDue">今日复习</button>
             </div>
             <div class="actions">
-                <button id="export-json">导出 JSON</button>
-                <button id="export-csv">导出 CSV</button>
-                <button id="clear-bank" class="danger">清空题库</button>
+                <button id="export-json" data-i18n="bank.exportJson">导出 JSON</button>
+                <button id="export-csv" data-i18n="bank.exportCsv">导出 CSV</button>
+                <button id="clear-bank" class="danger" data-i18n="bank.clear">清空题库</button>
             </div>
         </div>
 
         <div id="status" class="status"></div>
         <div id="list" class="list"></div>
 
-        <footer>数据仅保存在本机浏览器 · 导出文件请自行妥善保管</footer>
+        <footer data-i18n="bank.footer">数据仅保存在本机浏览器 · 导出文件请自行妥善保管</footer>
     </div>
     <script type="module" src="./main.ts"></script>
 </body>

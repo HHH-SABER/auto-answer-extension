@@ -5,6 +5,16 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.17.0] - 2026-09-12
+
+### i18n 覆盖收尾：核心耦合文案 / bank 页 / 供应商名 / 平台名
+
+- **core 耦合文案接入 i18n**（原"暂不翻译"项）：`formatCapabilityLine`（模型能力行 ✓/✗/？）、`getVisionStatus`（视觉接入状态 9 条场景提示）改由 `t()` 渲染；`resolveParsingChain` / `resolveVisionChain` 的 `label` 与 `parsingLabel` / `sourceLabel`（含「（视觉）」「·强模型」后缀）全部走 i18n 键——面板/弹窗/bank 的来源标注随用户语言输出（zh/en）。
+- **供应商名双语**：讲师下拉（解析/视觉各 5/4 项）`<option>` 挂 `data-i18n`（如 通义千问（DashScope）/ Qwen (DashScope)、智谱 GLM / Zhipu GLM）；平台注入列表平台名走 `platform.name.*` 键（雨课堂/学堂在线/智慧树/中国大学MOOC/超星学习通 → Rain Classroom/XuetangX/…），系统通知占位同步翻译。
+- **bank 题库管理页全量 i18n**：静态文案（标题/搜索/过滤/导出/清空/页脚）挂 `data-i18n`，动态文案（统计总数/错题/今日复习、徽章、条目操作按钮、confirm/prompt 对话框、空态、导出文件名前缀）改由 `t()` 渲染；时间格式随语言（zh-CN/en-US）。
+- **测试**：i18n.test.ts 新增 6 用例（能力行/来源/视觉状态/供应商/平台名/bank 键 zh/en 断言）；新增 tests/bank-locale.test.ts 3 用例（真实 index.html data-i18n 双语渲染 + main.ts 真实加载空态中文）。全量 260→269。
+- 全量 269 用例 / tsc / eslint / 双目标构建 0 错误。
+
 ## [1.16.3] - 2026-09-12
 
 ### 审查遗留项 R1：纵深防御域名匹配统一为精确后缀

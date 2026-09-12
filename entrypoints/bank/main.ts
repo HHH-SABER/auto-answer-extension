@@ -10,6 +10,7 @@ import {
   clearBank,
   type BankEntry,
 } from '../../core/question-bank';
+import { applyI18n, getLocale, t } from '../../core/i18n';
 
 type FilterMode = 'all' | 'wrong' | 'due';
 
@@ -34,7 +35,9 @@ function showStatus(message: string): void {
 
 function fmtTime(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('zh-CN', { hour12: false });
+  if (Number.isNaN(d.getTime())) return '';
+  const localeTag = getLocale() === 'zh' ? 'zh-CN' : 'en-US';
+  return d.toLocaleString(localeTag, { hour12: false });
 }
 
 /** 下载文本文件 */
@@ -58,9 +61,9 @@ function renderEntry(entry: BankEntry, due: boolean): HTMLElement {
   head.className = 'entry-head';
   const badges = document.createElement('span');
   const parts: string[] = [entry.source, fmtTime(entry.timestamp)];
-  if (entry.feedback === 'wrong') parts.push('错题');
-  if (entry.feedback === 'correct') parts.push('已确认');
-  if (due) parts.push(`今日复习（第 ${(entry.reviewStage ?? 0) + 1} 轮）`);
+  if (entry.feedback === 'wrong') parts.push(t('bank.badgeWrong'));
+  if (entry.feedback === 'correct') parts.push(t('bank.badgeCorrect'));
+  if (due) parts.push(t('bank.badgeDue', (entry.reviewStage ?? 0) + 1));
   badges.textContent = parts.filter(Boolean).join(' · ');
   head.appendChild(badges);
 
@@ -70,7 +73,7 @@ function renderEntry(entry: BankEntry, due: boolean): HTMLElement {
 
   const a = document.createElement('div');
   a.className = 'entry-a';
-  a.textContent = `答案: ${entry.answer}`;
+  a.textContent = t('bank.answerPrefix', entry.answer);
 
   card.append(head, q, a);
   if (entry.explanation) {
@@ -92,7 +95,7 @@ function renderEntry(entry: BankEntry, due: boolean): HTMLElement {
         await fn();
         await load();
       } catch (err) {
-        showStatus(`操作失败: ${err instanceof Error ? err.message : String(err)}`);
+        showStatus(t('bank.opFailed', err instanceof Error ? err.message : String(err)));
         btn.disabled = false;
       }
     });
@@ -100,21 +103,21 @@ function renderEntry(entry: BankEntry, due: boolean): HTMLElement {
   };
 
   if (entry.feedback === 'wrong') {
-    op('更正答案', async () => {
-      const next = window.prompt('输入正确答案：', entry.answer);
+    op(t('bank.opFix'), async () => {
+      const next = window.prompt(t('bank.promptAnswer'), entry.answer);
       if (next !== null && next.trim()) await updateBankAnswer(entry.question, next);
     });
-    op('确认正确', async () => setBankFeedback(entry.question, 'correct'));
+    op(t('bank.opConfirm'), async () => setBankFeedback(entry.question, 'correct'));
   } else {
-    op('标记答案有误', async () => setBankFeedback(entry.question, 'wrong'));
+    op(t('bank.opMarkWrong'), async () => setBankFeedback(entry.question, 'wrong'));
   }
   if (due) {
-    op('记住 ✓', async () => markBankReviewed(entry.question, true));
-    op('忘记', async () => markBankReviewed(entry.question, false));
+    op(t('bank.opRemember'), async () => markBankReviewed(entry.question, true));
+    op(t('bank.opForget'), async () => markBankReviewed(entry.question, false));
   }
-  op('删除', async () => {
-    if (window.confirm('确定删除该条目？')) await deleteFromBank(entry.question);
-    else throw new Error('已取消');
+  op(t('bank.opDelete'), async () => {
+    if (window.confirm(t('bank.confirmDelete'))) await deleteFromBank(entry.question);
+    else throw new Error(t('bank.cancelled'));
   });
 
   card.appendChild(ops);
@@ -125,10 +128,10 @@ async function load(): Promise<void> {
   const [all, due] = await Promise.all([listBank(), getDueReviews()]);
   const dueKeys = new Set(due.map((e) => e.question));
 
-  els.statTotal.textContent = `总数 ${all.length}`;
+  els.statTotal.textContent = t('bank.statTotal', all.length);
   const wrongCount = all.filter((e) => e.feedback === 'wrong').length;
-  els.statWrong.textContent = `错题 ${wrongCount}`;
-  els.statDue.textContent = `今日复习 ${due.length}`;
+  els.statWrong.textContent = t('bank.statWrong', wrongCount);
+  els.statDue.textContent = t('bank.statDue', due.length);
 
   const query = searchQuery.trim().toLowerCase();
   let entries = all;
@@ -144,10 +147,7 @@ async function load(): Promise<void> {
   if (entries.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty';
-    empty.textContent =
-      all.length === 0
-        ? '题库为空。在页面解析框点击「保存到题库」即可沉淀答案。'
-        : '没有符合条件的条目。';
+    empty.textContent = all.length === 0 ? t('bank.empty') : t('bank.emptyFiltered');
     els.list.appendChild(empty);
     return;
   }
@@ -155,6 +155,9 @@ async function load(): Promise<void> {
     els.list.appendChild(renderEntry(entry, dueKeys.has(entry.question)));
   }
 }
+
+// ---- 静态文案（中/英） ----
+applyI18n(document);
 
 // ---- 事件绑定 ----
 els.search.addEventListener('input', () => {
@@ -173,20 +176,24 @@ document.querySelectorAll<HTMLButtonElement>('.filter-btn').forEach((btn) => {
 
 document.getElementById('export-json')!.addEventListener('click', () => {
   void exportBankJson().then((json) =>
-    download(`题库-${new Date().toISOString().slice(0, 10)}.json`, json, 'application/json'),
+    download(`${t('bank.filenamePrefix')}-${new Date().toISOString().slice(0, 10)}.json`, json, 'application/json'),
   );
 });
 
 document.getElementById('export-csv')!.addEventListener('click', () => {
   void exportBankCsv().then((csv) => {
-    download(`题库-${new Date().toISOString().slice(0, 10)}.csv`, '\uFEFF' + csv, 'text/csv');
+    download(
+      `${t('bank.filenamePrefix')}-${new Date().toISOString().slice(0, 10)}.csv`,
+      '\uFEFF' + csv,
+      'text/csv',
+    );
   });
 });
 
 document.getElementById('clear-bank')!.addEventListener('click', () => {
-  if (!window.confirm('确定清空全部题库？此操作不可恢复。')) return;
+  if (!window.confirm(t('bank.confirmClear'))) return;
   void clearBank().then(() => {
-    showStatus('题库已清空');
+    showStatus(t('bank.cleared'));
     void load();
   });
 });

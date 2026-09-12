@@ -14,6 +14,7 @@
  * 更新策略（2026-09-12 用户决策 = 方案 A）：库随扩展版本内置发布，无运行时拉取。
  * 时效性跟随发版节奏；发版 checklist 应包含核对 MODELS/FAMILIES 是否有新模型需要登记。
  */
+import { t } from './i18n';
 
 export interface ModelInfo {
   /** 规范化模型 ID（小写、连字符分隔；归一化规则见 normalizeModelName） */
@@ -223,21 +224,20 @@ export interface CapabilityLine {
  */
 export function formatCapabilityLine(name: string, visionField = false): CapabilityLine {
   const cap = detectModelMultimodal(name);
+  // 库内 note（如"原生多模态"）为模型数据，不做 i18n；仅拼接分隔符
+  const notePart = cap.note ? ` · ${cap.note}` : '';
   switch (cap.multimodal) {
     case true:
       if (cap.match === 'heuristic') {
-        return { text: `✓ ${name}：疑似多模态（名称含视觉特征）`, level: 'ok' };
+        return { text: t('model.cap.okHeuristic', name), level: 'ok' };
       }
-      return { text: `✓ ${name}：多模态模型${cap.note ? ` · ${cap.note}` : ''}`, level: 'ok' };
+      return { text: t('model.cap.ok', name, notePart), level: 'ok' };
     case false:
       if (visionField) {
-        return {
-          text: `✗ ${name}：纯文本模型，图片题将失败${cap.note ? ` · ${cap.note}` : ''}`,
-          level: 'warn',
-        };
+        return { text: t('model.cap.textOnlyVision', name, notePart), level: 'warn' };
       }
-      return { text: `✗ ${name}：纯文本模型${cap.note ? ` · ${cap.note}` : ''}`, level: 'warn' };
+      return { text: t('model.cap.textOnly', name, notePart), level: 'warn' };
     default:
-      return { text: `？${name}：未收录，无法自动判定（若实际支持图片请忽略此提示）`, level: 'warn' };
+      return { text: t('model.cap.unknown', name), level: 'warn' };
   }
 }

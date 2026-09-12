@@ -11,16 +11,31 @@
  */
 import type { Settings } from './types';
 import { PROVIDER_PRESETS, providerSupportsVision } from './presets';
+import { t } from './i18n';
 
 export interface ChainConfig {
   baseUrl: string;
   /** 本地端点无需密钥（空串），由 providers 层注入占位符通过 SDK 校验 */
   apiKey: string;
   model: string;
-  /** 来源标注（如 通义千问 / 本地视觉模型） */
+  /** 来源标注（如 通义千问 / 本地视觉模型；随用户语言） */
   label: string;
   /** 本地端点标记：免密钥校验 */
   local: boolean;
+}
+
+/** 供应商预设 → 来源标注键（custom 不走此处） */
+function providerLabelKey(providerId: string): 'provider.qwen' | 'provider.deepseek' | 'provider.moonshot' | 'provider.glm' {
+  switch (providerId) {
+    case 'deepseek':
+      return 'provider.deepseek';
+    case 'moonshot':
+      return 'provider.moonshot';
+    case 'glm':
+      return 'provider.glm';
+    default:
+      return 'provider.qwen';
+  }
 }
 
 /** 解析链路：本地解析优先，其次云供应商/自定义；配置不完整返回 null */
@@ -31,7 +46,7 @@ export function resolveParsingChain(settings: Settings): ChainConfig | null {
       baseUrl: settings.localParseBaseUrl.trim(),
       apiKey: '',
       model: settings.localParseModel.trim(),
-      label: '本地解析模型',
+      label: t('provider.localParse'),
       local: true,
     };
   }
@@ -41,14 +56,20 @@ export function resolveParsingChain(settings: Settings): ChainConfig | null {
       baseUrl: settings.baseUrl.trim(),
       apiKey: settings.apiKey,
       model: settings.modelName.trim(),
-      label: '第三方API',
+      label: t('provider.thirdParty'),
       local: false,
     };
   }
   const preset = PROVIDER_PRESETS[settings.providerId];
   const model = settings.modelName.trim() || preset.model;
   if (!model) return null;
-  return { baseUrl: preset.baseUrl, apiKey: settings.apiKey, model, label: preset.label, local: false };
+  return {
+    baseUrl: preset.baseUrl,
+    apiKey: settings.apiKey,
+    model,
+    label: t(providerLabelKey(settings.providerId)),
+    local: false,
+  };
 }
 
 /** 视觉链路：本地视觉 > 独立视觉 API > 跟随解析供应商；不可用返回 null */
@@ -60,7 +81,7 @@ export function resolveVisionChain(settings: Settings): ChainConfig | null {
       baseUrl: settings.localVisionBaseUrl.trim(),
       apiKey: '',
       model: settings.localVisionModel.trim(),
-      label: '本地视觉模型',
+      label: t('provider.localVision'),
       local: true,
     };
   }
@@ -72,7 +93,7 @@ export function resolveVisionChain(settings: Settings): ChainConfig | null {
         baseUrl: settings.visionCustomBaseUrl.trim(),
         apiKey: settings.visionApiKey,
         model: settings.visionModel.trim(),
-        label: '第三方API',
+        label: t('provider.thirdParty'),
         local: false,
       };
     }
@@ -80,7 +101,13 @@ export function resolveVisionChain(settings: Settings): ChainConfig | null {
     if (!preset) return null;
     const model = settings.visionModel.trim() || preset.visionModel;
     if (!model) return null; // 无视觉模型的供应商（如 DeepSeek）
-    return { baseUrl: preset.baseUrl, apiKey: settings.visionApiKey, model, label: preset.label, local: false };
+    return {
+      baseUrl: preset.baseUrl,
+      apiKey: settings.visionApiKey,
+      model,
+      label: t(providerLabelKey(settings.visionProviderId)),
+      local: false,
+    };
   }
   // 3. 跟随解析供应商：仅本地解析关闭 + 原生多模态时可用
   if (settings.localParseEnabled) return null;
@@ -90,7 +117,7 @@ export function resolveVisionChain(settings: Settings): ChainConfig | null {
       baseUrl: settings.baseUrl.trim(),
       apiKey: settings.apiKey,
       model: settings.visionModel.trim(),
-      label: '第三方API',
+      label: t('provider.thirdParty'),
       local: false,
     };
   }
@@ -98,7 +125,13 @@ export function resolveVisionChain(settings: Settings): ChainConfig | null {
   const preset = PROVIDER_PRESETS[settings.providerId];
   const model = settings.visionModel.trim() || preset.visionModel;
   if (!model) return null;
-  return { baseUrl: preset.baseUrl, apiKey: settings.apiKey, model, label: preset.label, local: false };
+  return {
+    baseUrl: preset.baseUrl,
+    apiKey: settings.apiKey,
+    model,
+    label: t(providerLabelKey(settings.providerId)),
+    local: false,
+  };
 }
 
 /** 视觉链路是否已接入（配置完整且密钥就绪）；content 脚本据此决定图片题是否截图 */
@@ -124,15 +157,15 @@ export function hasStrongModel(settings: Settings): boolean {
 
 /** 解析链路来源标注（background 批量结果 / providers finish 共用） */
 export function parsingLabel(settings: Settings): string {
-  if (settings.localParseEnabled) return '本地解析模型';
-  return settings.providerId === 'custom' ? '第三方API' : PROVIDER_PRESETS[settings.providerId].label;
+  if (settings.localParseEnabled) return t('provider.localParse');
+  return settings.providerId === 'custom' ? t('provider.thirdParty') : t(providerLabelKey(settings.providerId));
 }
 
 /** 答案来源标注：视觉链路不分级（无视觉强模型预设，升级即重问同一模型） */
 export function sourceLabel(settings: Settings, visionChain: ChainConfig | null, tier: 1 | 2): string {
   const base = visionChain ? visionChain.label : parsingLabel(settings);
-  const visionSuffix = visionChain && !visionChain.local ? '（视觉）' : '';
-  const tierSuffix = !visionChain && tier === 2 ? '·强模型' : '';
+  const visionSuffix = visionChain && !visionChain.local ? t('chain.suffix.vision') : '';
+  const tierSuffix = !visionChain && tier === 2 ? t('chain.suffix.strong') : '';
   return `${base}${tierSuffix}${visionSuffix}`;
 }
 
@@ -147,39 +180,30 @@ export function getVisionStatus(settings: Settings): VisionStatus {
   if (settings.localVisionEnabled) {
     const chain = resolveVisionChain(settings);
     return chain
-      ? { level: 'ok', text: `视觉API已接入：${chain.label} ${chain.model}` }
-      : { level: 'warn', text: '本地视觉模型配置不完整（端点与模型名必填）' };
+      ? { level: 'ok', text: t('vision.status.ok', chain.label, chain.model) }
+      : { level: 'warn', text: t('vision.status.warnLocalIncomplete') };
   }
   if (settings.visionIndependent) {
     const chain = resolveVisionChain(settings);
     if (chain && (chain.local || chain.apiKey)) {
-      return { level: 'ok', text: `视觉API已接入：${chain.label} ${chain.model}（独立）` };
+      return { level: 'ok', text: t('vision.status.okIndependent', chain.label, chain.model) };
     }
     return settings.visionProviderId === 'custom'
-      ? { level: 'warn', text: '独立视觉API配置不完整（自定义需填 baseURL、模型名与密钥）' }
-      : { level: 'warn', text: '独立视觉API配置不完整（供应商密钥未填写）' };
+      ? { level: 'warn', text: t('vision.status.warnIndependentCustom') }
+      : { level: 'warn', text: t('vision.status.warnIndependentKey') };
   }
   // 跟随解析供应商
   if (settings.localParseEnabled) {
-    return {
-      level: 'warn',
-      text: '使用无多模态模型不接入视觉模型API无法使用，请接入独立视觉API或本地视觉模型',
-    };
+    return { level: 'warn', text: t('vision.status.warnNoVision') };
   }
   if (settings.providerId === 'custom') {
     return resolveVisionChain(settings)
-      ? { level: 'ok', text: '视觉API已接入：第三方API（与解析共用端点）' }
-      : {
-          level: 'warn',
-          text: '自定义供应商未配置视觉模型名称，图片题将使用本地OCR',
-        };
+      ? { level: 'ok', text: t('vision.status.okShared') }
+      : { level: 'warn', text: t('vision.status.warnCustomNoModel') };
   }
   if (providerSupportsVision(settings.providerId)) {
     const chain = resolveVisionChain(settings)!;
-    return { level: 'ok', text: `原生多模态模型无需接入视觉模型（当前：${chain.label} ${chain.model}）` };
+    return { level: 'ok', text: t('vision.status.okNative', chain.label, chain.model) };
   }
-  return {
-    level: 'warn',
-    text: '使用无多模态模型不接入视觉模型API无法使用，请接入独立视觉API或本地视觉模型',
-  };
+  return { level: 'warn', text: t('vision.status.warnNoVision') };
 }

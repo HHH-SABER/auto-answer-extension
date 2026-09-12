@@ -365,6 +365,18 @@ async function testLocalEndpoint(
 // F5：平台注入管理
 // ======================
 
+/** 平台 id → 平台名 i18n 键（options 平台列表文案随用户语言） */
+type PlatformNameKey =
+  | 'platform.name.yuketang'
+  | 'platform.name.rainclassroom'
+  | 'platform.name.xuetangx'
+  | 'platform.name.zhihuishu'
+  | 'platform.name.icourse163'
+  | 'platform.name.chaoxing';
+function platformNameKey(id: string): PlatformNameKey {
+  return `platform.name.${id}` as PlatformNameKey;
+}
+
 async function loadPlatforms(): Promise<void> {
   const list = document.getElementById('platform-list');
   if (!list) return; // 防御：宿主文档无平台列表（如多页面测试环境切换）时跳过
@@ -386,13 +398,13 @@ async function loadPlatforms(): Promise<void> {
       await browser.storage.sync.set({ [ENABLED_PLATFORMS_KEY]: next });
       showStatus(
         next.includes(platform.id)
-          ? t('options.platform.enabled', platform.label)
-          : t('options.platform.disabled', platform.label),
+          ? t('options.platform.enabled', t(platformNameKey(platform.id)))
+          : t('options.platform.disabled', t(platformNameKey(platform.id))),
         true,
       );
     });
     const text = document.createElement('span');
-    text.textContent = platform.label;
+    text.textContent = t(platformNameKey(platform.id));
     row.append(checkbox, text);
     list.appendChild(row);
   }
