@@ -416,6 +416,8 @@ export async function syncContentScriptRegistration(): Promise<void> {
       js: ['content-scripts/content.js'],
       css: ['content-scripts/content.css'],
       runAt: 'document_idle',
+      // 学习平台题目常位于 iframe（雨课堂沉浸式/超星考试/学堂在线），必须全 frame 注入
+      allFrames: true,
       // C3：persistAcrossSessions 仅 Chrome 支持；Firefox MV2 无此字段（传入会报错），
       // 且 Firefox 的运行时注册本就不跨重启——background 每次启动幂等重注册兜底
       ...(import.meta.env.FIREFOX ? {} : { persistAcrossSessions: true as const }),

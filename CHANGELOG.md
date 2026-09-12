@@ -5,6 +5,21 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.16.2] - 2026-09-12
+
+### 全面系统审查：功能缺陷修复 + 性能优化
+
+#### Bug 修复
+- **BUG-1（功能，高影响）**：内容脚本不注入 iframe（`registerContentScripts` 缺 `allFrames: true`）——雨课堂沉浸式/超星考试/学堂在线等平台题目渲染在 iframe 时自动识别与面板完全失效。补 `allFrames: true`；手动识别经 `tabs.sendMessage`（不指定 frameId）自动送达全部 frame，链路打通。
+- **BUG-2（性能，高影响）**：`enhancedTextExtraction` 每次调用无条件 `querySelectorAll('*')` 整子树遍历。改为常规来源（innerText/textContent/直接文本节点）非空即返回，整子树遍历仅作常规来源全空时的兜底（输出语义逐字节不变）。
+
+#### 性能对比（jsdom 同环境，80 节点子树 × 200 次）
+- `enhancedTextExtraction`：187.5ms → 49.3ms，**3.81× 加速**；应用面为每次识别 1 题干 + N 选项的提取调用（单题 1+N 次、批量 ≤5 题×(1+选项) 次）。
+
+#### 审查输出
+- 新增 `REVIEW_AUDIT.md`：代码质量结论、Bug 修复记录、性能对比、遗留风险清单（R1-R4）。
+- 全量 256 用例 / tsc / eslint / 双目标构建 0 错误。
+
 ## [1.16.1] - 2026-09-12
 
 ### 热修：MV3 CSP 违规导致扩展无法加载

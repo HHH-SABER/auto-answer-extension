@@ -827,16 +827,19 @@ export function enhancedTextExtraction(element: Element): string {
     texts.push(textNodes.map((node) => node.textContent?.trim() ?? '').join(' '));
   } catch { /* ignore */ }
 
+  const validTexts = texts.filter((t) => t.length > 0);
+  if (validTexts.length > 0) {
+    validTexts.sort((a, b) => b.length - a.length);
+    return validTexts[0]!.replace(/\s+/g, ' ');
+  }
+
+  // 兜底：常规来源全空时（如纯 canvas/伪元素渲染）再遍历整棵子树
   try {
     const allText = Array.from(element.querySelectorAll('*'))
       .map((e) => (e as HTMLElement).innerText?.trim() ?? '')
       .join(' ');
-    texts.push(allText);
+    if (allText) return allText.replace(/\s+/g, ' ');
   } catch { /* ignore */ }
 
-  const validTexts = texts.filter((t) => t.length > 0);
-  if (validTexts.length === 0) return '';
-
-  validTexts.sort((a, b) => b.length - a.length);
-  return validTexts[0]!.replace(/\s+/g, ' ');
+  return '';
 }
