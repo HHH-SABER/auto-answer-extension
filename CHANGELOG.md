@@ -5,6 +5,17 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.13.2] - 2026-09-12
+
+### AI SDK image part 弃用迁移 + 能力行格式化抽纯函数
+
+#### 变更
+- **AI SDK v7 弃用迁移**：`buildVisionRequest` 的图片消息由已弃用的 `{ type: 'image', image }` 迁移为 `{ type: 'file', mediaType, data }`（新增 `splitImageDataUrl` 拆解 dataURL）。已核对 openai-compatible 序列化源码：file part（image/* mediaType）与旧 image part 产出**完全相同**的 `image_url` + dataURL 请求体，线上行为零变化；消除 CI 测试日志中的 SDK 弃用告警。
+- **`formatCapabilityLine` 抽为纯函数**（core/model-capabilities.ts）：能力行格式化（✓/✗/？与 visionField 强提示）从 options/main.ts 迁入 core，可单元测试；main.ts 仅保留"多模态命中但供应商无视觉端点"的接入引导拼接。
+
+#### 测试
+- 新增 6 单测：`formatCapabilityLine` 4 用例（解析/视觉字段纯文本文案对比、visionField 强提示"图片题将失败"、多模态一致文案、启发式/未收录）、`splitImageDataUrl` 2 用例（JPEG/PNG dataURL 拆解、非 dataURL 兜底）；全量 214→220；tsc 0 / lint 0 / 双目标构建成功；vision-compat 7 用例验证迁移后序列化不变。
+
 ## [1.13.1] - 2026-09-12
 
 ### UI 改版端到端测试 + 视觉字段强提示补全

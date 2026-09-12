@@ -91,19 +91,37 @@ export interface ProviderResult {
   source: string;
 }
 
-/** 视觉链路构造（fetchAnswer* 共用）：不可用时剥图降级为纯文本（如 DeepSeek 无视觉模型） */
+/**
+ * dataURL → { mediaType, base64 }（AI SDK file part 需要 base64 裸数据 + mediaType）。
+ * 非 dataURL 输入（如裸 base64）按 image/jpeg 兜底；captureElementImage 始终产出 JPEG dataURL。
+ */
+export function splitImageDataUrl(dataUrl: string): { mediaType: string; base64: string } {
+  const match = /^data:([^;,]+);base64,(.*)$/s.exec(dataUrl);
+  return match
+    ? { mediaType: match[1]!, base64: match[2]! }
+    : { mediaType: 'image/jpeg', base64: dataUrl };
+}
+
 function buildVisionRequest(settings: Settings, imageDataUrl: string | undefined, question: string, options: string[]) {
   const visionChain = imageDataUrl ? resolveVisionChain(settings) : null;
   const prompt = visionChain
     ? buildVisionPrompt(question, options)
     : buildPrompt(question, options);
+  // AI SDK v7 已弃用 image part，改用 file part（openai-compatible 对 image/* 的序列化
+  // 结果与旧 image part 一致：image_url + dataURL，见 convert-to-openai-compatible-chat-messages）
+  const imagePart = visionChain
+    ? (() => {
+        const { mediaType, base64 } = splitImageDataUrl(imageDataUrl!);
+        return { type: 'file' as const, mediaType, data: { type: 'data' as const, data: base64 } };
+      })()
+    : null;
   const messages = [
     {
       role: 'user' as const,
       content: visionChain
         ? [
             { type: 'text' as const, text: prompt },
-            { type: 'image' as const, image: imageDataUrl! },
+            imagePart!,
           ]
         : prompt,
     },

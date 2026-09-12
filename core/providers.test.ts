@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { fetchAnswerWithRetry, fetchAnswerBatch, hasStrongModel, resolveParsingChain, strongModelFor, type ModelFactory } from './providers';
+import {
+  fetchAnswerWithRetry,
+  fetchAnswerBatch,
+  hasStrongModel,
+  resolveParsingChain,
+  splitImageDataUrl,
+  strongModelFor,
+  type ModelFactory,
+} from './providers';
 import type { Settings } from './types';
 
 const baseSettings: Settings = {
@@ -251,6 +259,23 @@ describe('fetchAnswerWithRetry（AI SDK 管线）', () => {
         mockModelFactory(fetchMock),
       ),
     ).rejects.toThrow('无法解析模型返回内容');
+  });
+});
+
+describe('splitImageDataUrl（dataURL → file part 参数）', () => {
+  it('标准 JPEG dataURL：拆出 mediaType 与 base64', () => {
+    expect(splitImageDataUrl('data:image/jpeg;base64,AAA')).toEqual({
+      mediaType: 'image/jpeg',
+      base64: 'AAA',
+    });
+    expect(splitImageDataUrl('data:image/png;base64,iVBORw0K')).toEqual({
+      mediaType: 'image/png',
+      base64: 'iVBORw0K',
+    });
+  });
+
+  it('非 dataURL 输入按 image/jpeg 兜底（captureElementImage 恒为 JPEG dataURL，防御分支）', () => {
+    expect(splitImageDataUrl('AAA')).toEqual({ mediaType: 'image/jpeg', base64: 'AAA' });
   });
 });
 

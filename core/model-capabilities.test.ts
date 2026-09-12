@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { detectModelMultimodal, normalizeModelName, MODELS, FAMILIES } from './model-capabilities';
+import {
+  detectModelMultimodal,
+  formatCapabilityLine,
+  normalizeModelName,
+  MODELS,
+  FAMILIES,
+} from './model-capabilities';
 import { PROVIDER_PRESETS, providerSupportsVision } from './presets';
 
 describe('normalizeModelName（名称归一化）', () => {
@@ -106,6 +112,40 @@ describe('detectModelMultimodal（族前缀与启发式）', () => {
   it('别名表生效', () => {
     expect(detectModelMultimodal('gpt4o').multimodal).toBe(true);
     expect(detectModelMultimodal('ds4flash').matchedKey).toBe('deepseek-v4.1-flash');
+  });
+});
+
+describe('formatCapabilityLine（能力判定 → UI 状态行）', () => {
+  it('解析字段（visionField=false）：纯文本为常规提示，不含"图片题将失败"', () => {
+    const line = formatCapabilityLine('glm-5.2');
+    expect(line.level).toBe('warn');
+    expect(line.text).toContain('✗ glm-5.2：纯文本模型');
+    expect(line.text).not.toContain('图片题将失败');
+    expect(line.text).toContain('多模态用 glm-4.6v 系'); // 库内 note 透出
+  });
+
+  it('视觉字段（visionField=true）：纯文本给出强提示"图片题将失败"（v1.13.1 回归）', () => {
+    const line = formatCapabilityLine('glm-5.2', true);
+    expect(line.level).toBe('warn');
+    expect(line.text).toContain('✗ glm-5.2：纯文本模型，图片题将失败');
+    expect(line.text).toContain('多模态用 glm-4.6v 系');
+  });
+
+  it('视觉字段为多模态模型：与解析字段一致的 ✓ 文案，无失败字样', () => {
+    const line = formatCapabilityLine('glm-4.6v-flash', true);
+    expect(line.level).toBe('ok');
+    expect(line.text).toContain('✓ glm-4.6v-flash：多模态模型');
+    expect(line.text).not.toContain('图片题将失败');
+  });
+
+  it('启发式命中与未收录的文案', () => {
+    const heuristic = formatCapabilityLine('qwen2.5vl:7b');
+    expect(heuristic.level).toBe('ok');
+    expect(heuristic.text).toContain('疑似多模态（名称含视觉特征）');
+
+    const unknown = formatCapabilityLine('totally-unknown-model', true);
+    expect(unknown.level).toBe('warn');
+    expect(unknown.text).toContain('未收录，无法自动判定');
   });
 });
 

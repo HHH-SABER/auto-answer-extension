@@ -209,3 +209,35 @@ export function detectModelMultimodal(raw: string): ModelCapability {
 
   return { multimodal: null, match: 'none', normalized };
 }
+
+/** 能力判定 → 单行 UI 状态文案（✓ 多模态 / ✗ 纯文本 / ？未收录） */
+export interface CapabilityLine {
+  text: string;
+  level: 'ok' | 'warn';
+}
+
+/**
+ * 把 detectModelMultimodal 结果渲染为单行状态文案。
+ * @param visionField 视觉模型字段场景：判定为纯文本时给出"图片题将失败"强提示
+ *   （视觉链路发纯文本模型必失败，警示力度需高于解析字段）
+ */
+export function formatCapabilityLine(name: string, visionField = false): CapabilityLine {
+  const cap = detectModelMultimodal(name);
+  switch (cap.multimodal) {
+    case true:
+      if (cap.match === 'heuristic') {
+        return { text: `✓ ${name}：疑似多模态（名称含视觉特征）`, level: 'ok' };
+      }
+      return { text: `✓ ${name}：多模态模型${cap.note ? ` · ${cap.note}` : ''}`, level: 'ok' };
+    case false:
+      if (visionField) {
+        return {
+          text: `✗ ${name}：纯文本模型，图片题将失败${cap.note ? ` · ${cap.note}` : ''}`,
+          level: 'warn',
+        };
+      }
+      return { text: `✗ ${name}：纯文本模型${cap.note ? ` · ${cap.note}` : ''}`, level: 'warn' };
+    default:
+      return { text: `？${name}：未收录，无法自动判定（若实际支持图片请忽略此提示）`, level: 'warn' };
+  }
+}
