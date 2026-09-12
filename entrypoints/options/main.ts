@@ -98,8 +98,8 @@ function updateVisionStatus(): void {
   elements.visionStatusEl.className = `vision-status ${status.level}`;
 }
 
-/** 能力判定 → 单行状态文案（✓ 多模态 / ✗ 纯文本 / ？未收录） */
-function capabilityLine(name: string): { text: string; level: 'ok' | 'warn' } {
+/** 能力判定 → 单行状态文案（✓ 多模态 / ✗ 纯文本 / ？未收录）；visionField 时纯文本给出强提示 */
+function capabilityLine(name: string, visionField = false): { text: string; level: 'ok' | 'warn' } {
   const cap: ModelCapability = detectModelMultimodal(name);
   switch (cap.multimodal) {
     case true:
@@ -108,6 +108,12 @@ function capabilityLine(name: string): { text: string; level: 'ok' | 'warn' } {
       }
       return { text: `✓ ${name}：多模态模型${cap.note ? ` · ${cap.note}` : ''}`, level: 'ok' };
     case false:
+      if (visionField) {
+        return {
+          text: `✗ ${name}：纯文本模型，图片题将失败${cap.note ? ` · ${cap.note}` : ''}`,
+          level: 'warn',
+        };
+      }
       return { text: `✗ ${name}：纯文本模型${cap.note ? ` · ${cap.note}` : ''}`, level: 'warn' };
     default:
       return { text: `？${name}：未收录，无法自动判定（若实际支持图片请忽略此提示）`, level: 'warn' };
@@ -152,7 +158,7 @@ function updateModelCapabilityStatuses(): void {
   let vLevel: 'ok' | 'warn';
   const visionName = elements.visionModelInput.value.trim();
   if (visionName) {
-    const line = capabilityLine(visionName);
+    const line = capabilityLine(visionName, true);
     vText = line.text;
     vLevel = line.level;
   } else if (s.visionIndependent && s.visionProviderId === 'custom') {
@@ -164,7 +170,7 @@ function updateModelCapabilityStatuses(): void {
       vText = '该视觉供应商无预设视觉模型';
       vLevel = 'warn';
     } else {
-      const line = capabilityLine(fallback);
+      const line = capabilityLine(fallback, true);
       vText = `未填写，使用默认 ${line.text}`;
       vLevel = line.level;
     }
@@ -177,7 +183,7 @@ function updateModelCapabilityStatuses(): void {
       vText = '该供应商无预设视觉模型，图片题走本地 OCR';
       vLevel = 'warn';
     } else {
-      const line = capabilityLine(fallback);
+      const line = capabilityLine(fallback, true);
       vText = `未填写，使用默认 ${line.text}`;
       vLevel = line.level;
     }
