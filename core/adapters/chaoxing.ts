@@ -9,6 +9,7 @@ export const chaoxingAdapter: PlatformAdapter = {
   id: 'chaoxing',
   label: '超星学习通',
   domains: ['chaoxing.com'],
+  verified: false,
   questionSelectors: [
     '.TiMu .Zy_TItle',
     '.TiMu .Zy_TItle .clearfix',
