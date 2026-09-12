@@ -5,6 +5,20 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.16.0] - 2026-09-12
+
+### E3：i18n（zh/en）+ 面板暗色模式（路线图收官）
+
+#### 变更
+- **i18n 基建**（`core/i18n.ts`）：手写词典（zh/en，~110 键，类型安全），`t(key, ...params)` 占位符替换，`browser.i18n.getUILanguage → navigator.language → zh` 三级语言解析，`setLocaleOverride`（测试/强制场景），`applyI18n`（静态 HTML 的 data-i18n / data-i18n-placeholder / data-i18n-html 批量套用）。
+- **覆盖面**：Shadow DOM 侧边面板全文案、content toast（11 条）、popup（静态 HTML data-i18n + 动态状态）、options（5 卡片静态结构 data-i18n + 动态状态/密钥链接/平台启停提示）。暂不翻译：模型能力行与视觉接入状态（与 core 逻辑测试强耦合，zh 为主语言）、题库管理页、供应商名。
+- **面板暗色模式**：Shadow DOM 样式表内 `prefers-color-scheme: dark` 全套配色覆盖（面板/选项/批量列表/警示态），跟随系统；面板/popup 主色统一 #3b6ef6。
+- 修复 popup 状态加载指示依赖中文关键词嗅探（`includes('识别')`）的逻辑——改为显式 isLoading 参数（i18n 下英文文案不再误判）。
+
+#### 测试
+- 新增 `core/i18n.test.ts` 8 用例：语言解析、override、占位符替换、核心键 zh/en 双语非键名、**options/popup HTML 的 data-i18n 引用键全部存在于词典**（防键位漂移守门）、applyI18n 三类属性套用。
+- panel.dom.test / options-persistence / ui-revamp-e2e 固定 `setLocaleOverride('zh')`（断言中文文案）。全量 232→250；tsc 0 / lint 0 / 双目标构建成功。
+
 ## [1.15.0] - 2026-09-12
 
 ### 新增平台：超星学习通 + D3：OCR 迁移 offscreen document

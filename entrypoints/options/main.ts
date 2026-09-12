@@ -4,23 +4,13 @@ import { bankSize } from '../../core/question-bank';
 import { PROVIDER_PRESETS, providerSupportsVision } from '../../core/presets';
 import { detectModelMultimodal, formatCapabilityLine } from '../../core/model-capabilities';
 import { getVisionStatus } from '../../core/chains';
+import { applyI18n, t, type MessageKey } from '../../core/i18n';
 import { PLATFORMS, ENABLED_PLATFORMS_KEY, normalizeEnabledPlatforms } from '../../core/platforms';
 import type { ProviderId, Settings } from '../../core/types';
 
 const PROVIDER_IDS: ProviderId[] = ['qwen', 'deepseek', 'moonshot', 'glm', 'custom'];
 /** 独立视觉供应商可选项（deepseek 无视觉模型，不在列） */
 const VISION_PROVIDER_IDS: ProviderId[] = ['qwen', 'moonshot', 'glm', 'custom'];
-
-/** 各供应商的密钥获取入口（UI 提示；随解析供应商切换） */
-const KEY_HINTS: Record<ProviderId, string> = {
-  qwen: '获取通义千问API密钥: <a href="https://dashscope.console.aliyun.com/overview" target="_blank" rel="noreferrer">DashScope 控制台</a>',
-  deepseek:
-    '获取 DeepSeek API密钥: <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">DeepSeek 开放平台</a>',
-  moonshot:
-    '获取 Kimi API密钥: <a href="https://platform.moonshot.cn/console/api-keys" target="_blank" rel="noreferrer">Moonshot 开放平台</a>',
-  glm: '获取智谱 API密钥: <a href="https://open.bigmodel.cn/usercenter/apikeys" target="_blank" rel="noreferrer">BigModel 控制台</a>',
-  custom: '自定义供应商的密钥由你的服务提供方发放',
-};
 
 const elements = {
   apiEnabledCheckbox: document.getElementById('api-enabled') as HTMLInputElement,
@@ -117,15 +107,15 @@ function updateModelCapabilityStatuses(): void {
     // 命中多模态但该供应商预设无视觉端点（如 DeepSeek）→ 提示图片题链路
     const cap = detectModelMultimodal(parsingName);
     if (cap.multimodal === true && !providerSupportsVision(s.providerId)) {
-      pText += '；图片题请在下方「视觉模型 API」接入';
+      pText += t('options.vision.hint');
     }
   } else if (s.providerId === 'custom') {
-    pText = '请填写模型名（自定义供应商必填）';
+    pText = t('options.model.customRequired');
     pLevel = 'warn';
   } else {
     const fallback = PROVIDER_PRESETS[s.providerId].model;
     const line = formatCapabilityLine(fallback);
-    pText = `未填写，使用默认 ${line.text}`;
+    pText = t('options.model.useDefault', line.text);
     pLevel = line.level;
   }
   elements.modelStatusEl.textContent = pText;
@@ -140,29 +130,29 @@ function updateModelCapabilityStatuses(): void {
     vText = line.text;
     vLevel = line.level;
   } else if (s.visionIndependent && s.visionProviderId === 'custom') {
-    vText = '未填写视觉模型名（自定义视觉供应商必填）';
+    vText = t('options.vision.customRequired');
     vLevel = 'warn';
   } else if (s.visionIndependent) {
     const fallback = PROVIDER_PRESETS[s.visionProviderId].visionModel;
     if (!fallback) {
-      vText = '该视觉供应商无预设视觉模型';
+      vText = t('options.vision.noPresets');
       vLevel = 'warn';
     } else {
       const line = formatCapabilityLine(fallback, true);
-      vText = `未填写，使用默认 ${line.text}`;
+      vText = t('options.model.useDefault', line.text);
       vLevel = line.level;
     }
   } else if (s.providerId === 'custom') {
-    vText = '未填写视觉模型名（自定义供应商需显式填写）';
+    vText = t('options.vision.followCustomRequired');
     vLevel = 'warn';
   } else {
     const fallback = PROVIDER_PRESETS[s.providerId].visionModel;
     if (!fallback) {
-      vText = '该供应商无预设视觉模型，图片题走本地 OCR';
+      vText = t('options.vision.noPresetsFallback');
       vLevel = 'warn';
     } else {
       const line = formatCapabilityLine(fallback, true);
-      vText = `未填写，使用默认 ${line.text}`;
+      vText = t('options.model.useDefault', line.text);
       vLevel = line.level;
     }
   }
@@ -179,12 +169,12 @@ function updateSectionVisibility(): void {
   elements.localVisionSection.style.display = elements.localVisionEnabledCheckbox.checked ? 'block' : 'none';
 }
 
-/** 密钥获取提示随解析供应商切换 */
+/** 密钥获取提示随解析供应商切换（文案见 i18n options.keyHint.*） */
 function updateKeyHint(): void {
   const providerId = PROVIDER_IDS.includes(elements.providerIdSelect.value as ProviderId)
     ? (elements.providerIdSelect.value as ProviderId)
     : 'qwen';
-  elements.apiKeyHint.innerHTML = KEY_HINTS[providerId];
+  elements.apiKeyHint.innerHTML = t(`options.keyHint.${providerId}` as MessageKey);
 }
 
 async function loadSettings(): Promise<void> {
@@ -216,7 +206,7 @@ async function loadSettings(): Promise<void> {
   // 顺带展示题库规模
   try {
     const size = await bankSize();
-    if (size > 0) showStatus(`当前本地题库：${size} 条`, true, false);
+    if (size > 0) showStatus(t('options.bankSize', size), true, false);
   } catch {
     // IndexedDB 不可用时忽略
   }
@@ -278,7 +268,7 @@ async function save(): Promise<void> {
   try {
     await ensureProviderOrigin(settings);
   } catch (err) {
-    showStatus(`授权未完成: ${err instanceof Error ? err.message : String(err)}`, false);
+    showStatus(t('options.authFailed', err instanceof Error ? err.message : String(err)), false);
     return;
   }
 
@@ -289,14 +279,14 @@ async function save(): Promise<void> {
   updateVisionStatus();
   updateModelCapabilityStatuses();
   elements.saveBtn.classList.remove('is-dirty');
-  showStatus('设置已保存', true);
+  showStatus(t('options.saved'), true);
 
   const apiConfigured =
     (settings.useThirdPartyAPI && settings.apiKey) ||
     (settings.localParseEnabled && settings.localParseBaseUrl && settings.localParseModel);
   if (!apiConfigured) {
     setTimeout(() => {
-      showStatus('警告: 未配置任何可用的解析模型（云密钥或本地解析端点），API功能将无法使用', false);
+      showStatus(t('options.warning.noModel'), false);
     }, 1200);
   }
 }
@@ -395,8 +385,8 @@ async function loadPlatforms(): Promise<void> {
       await browser.storage.sync.set({ [ENABLED_PLATFORMS_KEY]: next });
       showStatus(
         next.includes(platform.id)
-          ? `${platform.label} 已启用注入`
-          : `${platform.label} 已停用注入`,
+          ? t('options.platform.enabled', platform.label)
+          : t('options.platform.disabled', platform.label),
         true,
       );
     });
@@ -408,6 +398,7 @@ async function loadPlatforms(): Promise<void> {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  applyI18n(document);
   elements.saveBtn.addEventListener('click', save);
 
   // 版本徽章（取自 manifest，避免手写漂移）

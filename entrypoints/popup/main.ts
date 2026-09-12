@@ -2,6 +2,7 @@ import { browser } from 'wxt/browser';
 import type { ExtensionMessage } from '../../core/types';
 import { send } from '../../core/messaging';
 import { getDueReviews } from '../../core/question-bank';
+import { applyI18n, t } from '../../core/i18n';
 
 // ======================
 // 全局元素引用
@@ -22,10 +23,9 @@ const state = {
 // ======================
 // DOM 更新
 // ======================
-function updateStatus(message: string, color: string): void {
+function updateStatus(message: string, color: string, isLoading = false): void {
   elements.statusEl.textContent = message;
   elements.statusEl.style.color = color;
-  const isLoading = message.includes('识别') || message.includes('处理') || message.includes('正在');
   elements.loadingIndicator.style.display = isLoading ? 'block' : 'none';
 }
 
@@ -76,13 +76,13 @@ function renderAnswer(message: Extract<ExtensionMessage, { type: 'ANSWER_FOUND' 
   if (message.lowConfidence) {
     const badge = document.createElement('div');
     badge.className = 'low-confidence-badge';
-    badge.textContent = '⚠️ 答案与选项匹配度存疑，仅供参考';
+    badge.textContent = t('popup.lowConfidence');
     resultEl.appendChild(badge);
   }
 
   const pAnswer = document.createElement('p');
   const strongAnswer = document.createElement('strong');
-  strongAnswer.textContent = '答案:';
+  strongAnswer.textContent = t('popup.answerLabel');
   const spanAnswer = document.createElement('span');
   spanAnswer.className = 'answer-highlight';
   spanAnswer.textContent = message.answer;
@@ -90,13 +90,13 @@ function renderAnswer(message: Extract<ExtensionMessage, { type: 'ANSWER_FOUND' 
 
   const pExplanation = document.createElement('p');
   const strongExplanation = document.createElement('strong');
-  strongExplanation.textContent = '解析:';
+  strongExplanation.textContent = t('popup.explainLabel');
   pExplanation.append(strongExplanation, ' ', message.explanation || '');
 
   const pSource = document.createElement('p');
   const small = document.createElement('small');
   const em = document.createElement('em');
-  em.textContent = `来源: ${message.source}`;
+  em.textContent = t('popup.source', message.source);
   small.appendChild(em);
   pSource.appendChild(small);
 
@@ -111,10 +111,10 @@ async function togglePlugin(enabled: boolean): Promise<void> {
     const response = await send({ type: 'TOGGLE_EXTENSION', enabled });
     if (!response.success) throw new Error(response.error);
     state.isEnabled = enabled;
-    updateStatus(enabled ? '插件已启用' : '插件已禁用', enabled ? '#008000' : '#808080');
+    updateStatus(enabled ? t('popup.enabled') : t('popup.disabled'), enabled ? '#008000' : '#808080');
   } catch (err) {
     console.error('切换插件状态失败:', err);
-    updateStatus('切换失败', '#ff0000');
+    updateStatus(t('popup.toggleFailed'), '#ff0000');
     elements.pluginToggle.checked = !enabled;
     state.isEnabled = !enabled;
   }
@@ -126,7 +126,7 @@ async function loadPluginState(onLoaded?: () => void): Promise<void> {
     const response = await send({ type: 'GET_STATUS' });
     state.isEnabled = response.enabled;
     elements.pluginToggle.checked = response.enabled;
-    updateStatus(response.enabled ? '插件已启用' : '插件已禁用', response.enabled ? '#008000' : '#808080');
+    updateStatus(response.enabled ? t('popup.enabled') : t('popup.disabled'), response.enabled ? '#008000' : '#808080');
   } catch (err) {
     console.error('获取插件状态失败:', err);
     state.isEnabled = true;
@@ -138,11 +138,11 @@ async function loadPluginState(onLoaded?: () => void): Promise<void> {
 
 async function triggerManualRecognition(): Promise<void> {
   if (!state.isEnabled) {
-    updateStatus('插件已禁用', '#808080');
+    updateStatus(t('popup.disabled'), '#808080');
     return;
   }
 
-  updateStatus('正在重新识别...', '#fff');
+  updateStatus(t('popup.rerunning'), '#fff', true);
   elements.loadingIndicator.style.display = 'block';
   progress.set('running');
 
@@ -153,7 +153,7 @@ async function triggerManualRecognition(): Promise<void> {
     await browser.tabs.sendMessage(tab.id, { type: 'MANUAL_RECOGNITION' });
   } catch (err) {
     console.error('发送识别请求失败:', err);
-    updateStatus('当前页面不受支持（仅学习平台可用）', '#c62828');
+    updateStatus(t('popup.unsupportedPage'), '#c62828');
   } finally {
     setTimeout(() => {
       elements.loadingIndicator.style.display = 'none';
@@ -165,6 +165,8 @@ async function triggerManualRecognition(): Promise<void> {
 // 初始化
 // ======================
 document.addEventListener('DOMContentLoaded', () => {
+  applyI18n(document);
+
   elements.manualTriggerButton.addEventListener('click', triggerManualRecognition);
 
   elements.settingsButton.addEventListener('click', () => {
@@ -183,7 +185,7 @@ document.addEventListener('DOMContentLoaded', () => {
     togglePlugin((event.target as HTMLInputElement).checked);
   });
 
-  updateFooterStatus('欢迎使用', '#000');
+  updateFooterStatus(t('popup.welcome'), '#000');
 
   // 监听来自 background / content 的通知
   browser.runtime.onMessage.addListener((raw: unknown) => {
@@ -191,28 +193,28 @@ document.addEventListener('DOMContentLoaded', () => {
     switch (message?.type) {
       case 'PROCESSING_QUESTION':
         if (state.isEnabled) {
-          updateStatus(`正在处理: ${message.question.substring(0, 30)}...`, '#0000FF');
+          updateStatus(t('popup.processing', message.question.substring(0, 30)), '#0000FF', true);
           progress.set('running');
         }
         break;
       case 'ANSWER_FOUND':
         if (state.isEnabled) {
-          updateStatus(`已找到答案 (${message.source})`, '#008000');
-          updateFooterStatus(`答案: ${message.answer}`, '#000');
+          updateStatus(t('popup.answerFound', message.source), '#008000');
+          updateFooterStatus(t('popup.footerAnswer', message.answer), '#000');
           renderAnswer(message);
           progress.set('done', 2000);
         }
         break;
       case 'NO_ANSWER_FOUND':
         if (state.isEnabled) {
-          updateStatus('未找到答案', '#FF0000');
+          updateStatus(t('popup.noAnswer'), '#FF0000');
           updateFooterStatus('', '#000');
           progress.set('neutral', 1500);
         }
         break;
       case 'ERROR_OCCURRED':
         if (state.isEnabled) {
-          updateStatus(`错误: ${message.error}`, '#FF0000');
+          updateStatus(t('popup.error', message.error), '#FF0000');
           updateFooterStatus('', '#000');
           progress.set('error', 3000);
         }
@@ -220,7 +222,7 @@ document.addEventListener('DOMContentLoaded', () => {
       case 'STATUS_CHANGED':
         state.isEnabled = message.enabled;
         elements.pluginToggle.checked = message.enabled;
-        updateStatus(message.enabled ? '插件已启用' : '插件已禁用', message.enabled ? '#008000' : '#808080');
+        updateStatus(message.enabled ? t('popup.enabled') : t('popup.disabled'), message.enabled ? '#008000' : '#808080');
         break;
       default:
         break;
@@ -240,7 +242,7 @@ document.addEventListener('DOMContentLoaded', () => {
     .then((due) => {
       if (due.length === 0) return;
       const el = document.getElementById('due-review')!;
-      el.textContent = `今日待复习 ${due.length} 题 · 点击打开题库管理`;
+      el.textContent = t('popup.dueReview', due.length);
       el.style.display = 'block';
       el.addEventListener('click', () => {
         void browser.tabs.create({ url: browser.runtime.getURL('/bank.html') });

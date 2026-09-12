@@ -3,9 +3,11 @@
  * - 样式完全隔离：面板 DOM 与 CSS 都在 shadow root 内，免疫目标站样式冲突
  * - 固定定位、可拖拽（表头拖动）、可折叠为小浮标
  * - 单实例：重复 show 更新内容并重置按钮状态
+ * - E3：prefers-color-scheme 自动暗色（shadow 样式表支持媒体查询）；文案走 i18n
  *
  * 本模块除 clampPosition 外均为 DOM 副作用，不纳入单测（拖拽夹取逻辑除外）。
  */
+import { t } from './i18n';
 
 export interface PanelData {
   question: string;
@@ -92,7 +94,7 @@ const PANEL_CSS = `
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  background: linear-gradient(135deg, #4285f4, #3367d6);
+  background: linear-gradient(135deg, #3b6ef6, #2d5be0);
   color: #fff;
   cursor: move;
   user-select: none;
@@ -139,8 +141,8 @@ const PANEL_CSS = `
 }
 .aa-op:hover:not(:disabled) { background: #f1f3f4; }
 .aa-op:disabled { cursor: default; opacity: .8; }
-.aa-op--primary { background: #4285f4; border-color: #4285f4; color: #fff; }
-.aa-op--primary:hover:not(:disabled) { background: #3b78e7; }
+.aa-op--primary { background: #3b6ef6; border-color: #3b6ef6; color: #fff; }
+.aa-op--primary:hover:not(:disabled) { background: #3263f0; }
 .aa-op--warn { color: #c62828; border-color: #f2b8b5; }
 .aa-op--done { background: #2e7d32; border-color: #2e7d32; color: #fff; }
 .aa-loading {
@@ -162,6 +164,26 @@ const PANEL_CSS = `
 .aa-batch-a--miss { background: #fce8e6; color: #c5221f; font-weight: 500; }
 .aa-batch-e { font-size: 11px; color: #5f6368; line-height: 1.5; margin-top: 3px; word-break: break-all; }
 .aa-batch-s { font-size: 10px; color: #9aa0a6; margin-top: 2px; }
+
+/* E3：面板暗色模式（跟随系统 prefers-color-scheme；shadow 样式表支持媒体查询） */
+@media (prefers-color-scheme: dark) {
+  .aa-panel { background: #1f2126; border-color: #3c4043; }
+  .aa-label { color: #9aa0a6; }
+  .aa-question { color: #e8eaed; }
+  .aa-explain { color: #dadce0; }
+  .aa-meta { color: #80868b; }
+  .aa-loading { color: #dadce0; }
+  .aa-op { background: #303134; border-color: #5f6368; color: #e8eaed; }
+  .aa-op:hover:not(:disabled) { background: #3c4043; }
+  .aa-batch-hint { color: #dadce0; }
+  .aa-batch-item { border-top-color: #303134; }
+  .aa-batch-q { color: #e8eaed; }
+  .aa-batch-e { color: #a6aebc; }
+  .aa-batch-s { color: #80868b; }
+  .aa-answer, .aa-batch-a { background: #1d3327; color: #7ed09a; }
+  .aa-answer--low, .aa-batch-a--low, .aa-warn { background: #352b16; color: #e5c072; border-color: #554421; }
+  .aa-batch-a--miss { background: #3a211f; color: #f19993; }
+}
 `;
 
 /** 构建面板（单例）。返回句柄；destroy 后可重新 createPanel。 */
@@ -190,25 +212,25 @@ export function createPanel(): PanelHandle {
 
     const title = document.createElement('span');
     title.className = 'aa-title';
-    title.textContent = '题库助手';
+    title.textContent = t('panel.title');
 
     const collapseBtn = document.createElement('button');
     collapseBtn.className = 'aa-btn-icon';
     collapseBtn.type = 'button';
     collapseBtn.textContent = '–';
-    collapseBtn.title = '折叠/展开';
+    collapseBtn.title = t('panel.collapseTip');
 
     const closeBtn = document.createElement('button');
     closeBtn.className = 'aa-btn-icon';
     closeBtn.type = 'button';
     closeBtn.textContent = '×';
-    closeBtn.title = '关闭';
+    closeBtn.title = t('panel.closeTip');
 
     head.append(title, collapseBtn, closeBtn);
 
     const collapsedLabel = document.createElement('span');
     collapsedLabel.className = 'aa-collapsed-label';
-    collapsedLabel.textContent = '题库助手（已折叠）';
+    collapsedLabel.textContent = t('panel.collapsedTitle');
 
     const body = document.createElement('div');
     body.className = 'aa-body';
@@ -291,14 +313,14 @@ export function createPanel(): PanelHandle {
     btn.textContent = label;
     btn.addEventListener('click', async () => {
       btn.disabled = true;
-      btn.textContent = '处理中…';
+      btn.textContent = t('panel.processing');
       try {
         await handler();
         btn.textContent = doneLabel;
         btn.classList.add('aa-op--done');
       } catch (err) {
         btn.disabled = false;
-        btn.textContent = `${label}失败，点击重试`;
+        btn.textContent = t('panel.actionFailed', label);
         console.error('[panel] 操作失败:', err);
       }
     });
@@ -316,24 +338,23 @@ export function createPanel(): PanelHandle {
     if (next.lowConfidence) {
       const warn = document.createElement('div');
       warn.className = 'aa-warn';
-      warn.textContent = '⚠️ 答案与选项匹配度存疑，仅供参考';
+      warn.textContent = t('panel.lowConfidence');
       body.appendChild(warn);
     }
 
-    body.appendChild(row('题目', 'aa-question', next.question));
-    const answerRow = row('答案', 'aa-answer', next.answer);
+    body.appendChild(row(t('panel.qLabel'), 'aa-question', next.question));
+    const answerRow = row(t('panel.aLabel'), 'aa-answer', next.answer);
     if (next.lowConfidence) answerRow.querySelector('.aa-answer')?.classList.add('aa-answer--low');
     body.appendChild(answerRow);
-    body.appendChild(row('解析', 'aa-explain', next.explanation || '（无解析）'));
+    body.appendChild(row(t('panel.eLabel'), 'aa-explain', next.explanation || t('panel.noExplanation')));
 
     const meta = document.createElement('div');
     meta.className = 'aa-meta';
-    const metaText = `来源: ${next.source || '未知'}`;
-    meta.textContent = metaText;
+    meta.textContent = t('panel.source', next.source || t('panel.unknownSource'));
     if (next.fromImage) {
       const badge = document.createElement('span');
       badge.className = 'aa-badge';
-      badge.textContent = '视觉识别';
+      badge.textContent = t('panel.visionBadge');
       meta.appendChild(badge);
     }
     body.appendChild(meta);
@@ -341,9 +362,9 @@ export function createPanel(): PanelHandle {
     const ops = document.createElement('div');
     ops.className = 'aa-ops';
     ops.append(
-      opButton('保存到题库', 'aa-op--primary', '已保存 ✓', nextActions.onSave),
-      opButton('答案有误', 'aa-op--warn', '已记入错题本 ✓', nextActions.onFeedbackWrong),
-      opButton('重新识别', '', '重新识别', async () => nextActions.onRerun()),
+      opButton(t('panel.save'), 'aa-op--primary', t('panel.saved'), nextActions.onSave),
+      opButton(t('panel.reportWrong'), 'aa-op--warn', t('panel.wrongRecorded'), nextActions.onFeedbackWrong),
+      opButton(t('panel.rerun'), '', t('panel.rerun'), async () => nextActions.onRerun()),
     );
     body.appendChild(ops);
   }
@@ -363,16 +384,16 @@ export function createPanel(): PanelHandle {
     q.className = 'aa-row';
     const qLabel = document.createElement('span');
     qLabel.className = 'aa-label';
-    qLabel.textContent = '题目';
+    qLabel.textContent = t('panel.qLabel');
     const qText = document.createElement('div');
     qText.className = 'aa-question';
-    qText.textContent = question || '（图片题，内容见截图）';
+    qText.textContent = question || t('panel.imageOnly');
     q.append(qLabel, qText);
     body.appendChild(q);
 
     const answerLabel = document.createElement('span');
     answerLabel.className = 'aa-label';
-    answerLabel.textContent = '答案';
+    answerLabel.textContent = t('panel.aLabel');
     const answerEl = document.createElement('div');
     answerEl.className = 'aa-answer';
     answerEl.textContent = '…';
@@ -383,7 +404,7 @@ export function createPanel(): PanelHandle {
 
     const exLabel = document.createElement('span');
     exLabel.className = 'aa-label';
-    exLabel.textContent = '解析';
+    exLabel.textContent = t('panel.eLabel');
     const exEl = document.createElement('div');
     exEl.className = 'aa-explain';
     const exRow = document.createElement('div');
@@ -393,7 +414,7 @@ export function createPanel(): PanelHandle {
 
     const meta = document.createElement('div');
     meta.className = 'aa-meta';
-    meta.textContent = opts?.fromImage ? '视觉模型生成中…' : '生成中…';
+    meta.textContent = opts?.fromImage ? t('panel.generatingVision') : t('panel.generating');
     body.appendChild(meta);
 
     streamEls = { answer: answerEl, explanation: exEl };
@@ -414,7 +435,7 @@ export function createPanel(): PanelHandle {
     const hint = document.createElement('div');
     hint.className = 'aa-batch-hint';
     const okCount = entries.filter((e) => e.answer !== null).length;
-    hint.textContent = `本页共 ${entries.length} 题，已解析 ${okCount} 题（批量请求）`;
+    hint.textContent = t('panel.batchHint', entries.length, okCount);
     body.appendChild(hint);
 
     entries.forEach((entry, i) => {
@@ -432,10 +453,10 @@ export function createPanel(): PanelHandle {
       const a = document.createElement('div');
       if (entry.answer === null) {
         a.className = 'aa-batch-a aa-batch-a--miss';
-        a.textContent = '未解析出答案';
+        a.textContent = t('panel.batchMiss');
       } else {
         a.className = `aa-batch-a${entry.lowConfidence ? ' aa-batch-a--low' : ''}`;
-        a.textContent = entry.lowConfidence ? `${entry.answer}（存疑）` : entry.answer;
+        a.textContent = entry.lowConfidence ? t('panel.batchDoubt', entry.answer) : entry.answer;
       }
 
       item.append(q, a);
@@ -449,7 +470,7 @@ export function createPanel(): PanelHandle {
       if (entry.answer !== null) {
         const s = document.createElement('div');
         s.className = 'aa-batch-s';
-        s.textContent = `来源: ${entry.source || '未知'}`;
+        s.textContent = t('panel.source', entry.source || t('panel.unknownSource'));
         item.appendChild(s);
       }
 
@@ -468,7 +489,7 @@ export function createPanel(): PanelHandle {
       // 非流式态：退化为 toast 类提示（保持面板隐藏逻辑不变）
       return;
     }
-    streamEls.answer.textContent = '生成失败';
+    streamEls.answer.textContent = t('panel.generateFailed');
     streamEls.explanation.textContent = message;
     streamEls.answer.classList.add('aa-answer--low');
     streamEls = null;

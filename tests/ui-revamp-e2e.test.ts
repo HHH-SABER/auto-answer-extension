@@ -12,6 +12,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ENABLED_PLATFORMS_KEY, PLATFORMS } from '../core/platforms';
+import { setLocaleOverride } from '../core/i18n';
 
 const PLATFORM_COUNT = PLATFORMS.length;
 
@@ -116,6 +117,7 @@ function resetPage(): void {
 }
 
 beforeAll(async () => {
+  setLocaleOverride('zh'); // 断言中文 UI 文案，固定语言避免环境差异
   const html = readFileSync(resolve(import.meta.dirname, '../entrypoints/options/index.html'), 'utf8');
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.lastIndexOf('</body>'));
   await import('../entrypoints/options/main');

@@ -13,6 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getSettings } from '../core/settings';
+import { setLocaleOverride } from '../core/i18n';
 
 const stores = vi.hoisted(() => {
   const makeArea = () => {
@@ -94,6 +95,7 @@ function resetForm(): void {
 }
 
 beforeAll(async () => {
+  setLocaleOverride('zh'); // 断言中文 UI 文案，固定语言避免环境差异
   // 真实页面结构驱动（而非手拼 DOM）：标记与 main.ts 的 getElementById 契约同步验证
   const html = readFileSync(resolve(import.meta.dirname, '../entrypoints/options/index.html'), 'utf8');
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.lastIndexOf('</body>'));

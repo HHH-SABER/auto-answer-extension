@@ -16,6 +16,7 @@ import { cleanText, extractOptionLetter, stripOptionPrefix, normalizeForCompare,
 import { recognizeTextWithOCR, captureElementImage } from '../core/ocr';
 import { getSettings } from '../core/settings';
 import { isVisionConfigured } from '../core/chains';
+import { t } from '../core/i18n';
 import { overrideAntiCopyStyles, overrideAntiCopyEvents } from '../core/anti-copy';
 import { ToastController, type ToastType } from '../core/toast';
 import { createPanel, type PanelData, type PanelHandle, type PanelActions } from '../core/panel';
@@ -226,14 +227,14 @@ export default defineContentScript({
       }
       if (state.isProcessing) {
         // 手动触发时明确反馈，避免"点了没反应"的困惑
-        if (manual) toast.show('正在处理上一题，请稍候', 'info');
+        if (manual) toast.show(t('toast.recognizing'), 'info');
         return;
       }
       if (!state.isEnabled) return;
       state.isProcessing = true;
 
       try {
-        if (manual) toast.show('正在识别题目…', 'info');
+        if (manual) toast.show(t('toast.recognizing'), 'info');
 
         // D2：多题检测。≥2 道文本题 → 批量链路（单次 API 请求）；否则落入原单题流程
         const questions = await getCurrentQuestions();
@@ -247,7 +248,7 @@ export default defineContentScript({
 
         const questionData = questions.length === 1 ? questions[0]! : await getCurrentQuestion();
         if (!questionData) {
-          if (manual) toast.show('未检测到有效题目', 'info');
+          if (manual) toast.show(t('toast.noQuestion'), 'info');
           notify({ type: 'NO_ANSWER_FOUND' });
           return;
         }
@@ -267,7 +268,7 @@ export default defineContentScript({
             visionCandidate = false;
           }
           if (visionCandidate) {
-            if (manual) toast.show('题目疑似图片，使用视觉模型识别…', 'info');
+            if (manual) toast.show(t('toast.imageDetected'), 'info');
             imageDataUrl = (await captureElementImage(questionData.element)) ?? undefined;
           }
           if (!imageDataUrl) {
@@ -280,7 +281,7 @@ export default defineContentScript({
         }
 
         if (!imageDataUrl && questionText.length < 3) {
-          if (manual) toast.show('未检测到有效题目内容', 'info');
+          if (manual) toast.show(t('toast.noQuestionContent'), 'info');
           notify({ type: 'NO_ANSWER_FOUND' });
           return;
         }
@@ -288,7 +289,7 @@ export default defineContentScript({
         // 同题 30 秒内不重复处理（按归一化指纹，而非原文比较）
         const key = normalizeQuestionKey(questionText);
         if (key && key === state.lastQuestionKey && Date.now() - state.lastProcessedTime < 30000) {
-          if (manual) toast.show('该题目刚处理过，请稍后再试', 'info');
+          if (manual) toast.show(t('toast.recent'), 'info');
           return;
         }
         state.lastQuestionKey = key;
@@ -312,7 +313,7 @@ export default defineContentScript({
           const result = response.result;
           showResultPanel(questionData, result, !!imageDataUrl);
           highlightAnswer(questionData, result);
-          if (manual) toast.show('已获取解析 ✓', 'success');
+          if (manual) toast.show(t('toast.answerReady'), 'success');
           notify({
             type: 'ANSWER_FOUND',
             question: questionText,
@@ -347,17 +348,17 @@ export default defineContentScript({
       // 批量去重指纹：全页题目归一化拼接
       const key = normalizeQuestionKey(questions.map((q) => q.text).join('|'));
       if (key && key === state.lastQuestionKey && Date.now() - state.lastProcessedTime < 30000) {
-        if (manual) toast.show('本页题目刚处理过，请稍后再试', 'info');
+        if (manual) toast.show(t('toast.recentBatch'), 'info');
         return;
       }
       state.lastQuestionKey = key;
       state.lastProcessedTime = Date.now();
 
-      notify({ type: 'PROCESSING_QUESTION', question: `本页 ${questions.length} 题（批量）` });
+      notify({ type: 'PROCESSING_QUESTION', question: t('popup.batchQuestion', questions.length) });
 
       // 批量链路为非流式：先显示提示骨架，结果就绪后整页渲染
       panel ??= createPanel();
-      panel.showStreaming(`检测到本页 ${questions.length} 道题目，批量解析中…`);
+      panel.showStreaming(t('popup.batchQuestion', questions.length));
 
       const response = await send({
         type: 'GET_ANSWER_BATCH',
@@ -389,7 +390,7 @@ export default defineContentScript({
           };
         });
         panel.showBatch(entries);
-        if (manual) toast.show('批量解析完成 ✓', 'success');
+        if (manual) toast.show(t('toast.batchDone'), 'success');
       } else {
         toast.show(response.error, 'error');
         panel.showError(response.error);
@@ -408,7 +409,7 @@ export default defineContentScript({
           state.isEnabled = message.enabled;
           // 开/关状态页面内明确提示（无论来源：popup/快捷键）
           toast.show(
-            message.enabled ? '题库助手已启用' : '题库助手已禁用',
+            message.enabled ? t('toast.enabled') : t('toast.disabled'),
             message.enabled ? 'success' : 'info',
           );
           if (!message.enabled) clearAllOverlays();
@@ -423,7 +424,7 @@ export default defineContentScript({
           // 纵深防御：matches 已限制注入范围，此处再校验一次
           if (!isSupportedLearningPage()) return { status: 'skipped_not_supported' };
           if (!state.isEnabled) {
-            toast.show('插件当前已禁用（Alt+S 可开启）', 'info');
+            toast.show(t('toast.pluginDisabled'), 'info');
             return { status: 'skipped_disabled' };
           }
           processQuestion(true);

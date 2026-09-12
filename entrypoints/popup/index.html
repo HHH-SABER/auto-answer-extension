@@ -9,8 +9,8 @@
 <body>
     <div class="container">
         <header>
-            <h1>智能题库助手</h1>
-            <div class="status" id="status">就绪</div>
+            <h1 data-i18n="popup.title">智能题库助手</h1>
+            <div class="status" id="status" data-i18n="popup.ready">就绪</div>
             <div class="loading-indicator" id="loading-indicator" style="display:none;">
                 <div class="spinner"></div>
             </div>
@@ -21,7 +21,7 @@
 
         <div class="content">
             <div class="switch-container">
-                <span>启用插件</span>
+                <span data-i18n="popup.enableToggle">启用插件</span>
                 <label class="switch">
                     <input type="checkbox" id="plugin-toggle">
                     <span class="slider"></span>
@@ -29,28 +29,28 @@
             </div>
 
             <div class="question-section">
-                <h3>当前题目</h3>
-                <div id="current-question">等待识别题目...</div>
+                <h3 data-i18n="popup.currentQuestion">当前题目</h3>
+                <div id="current-question"></div>
             </div>
 
             <div class="answer-section">
-                <h3>答案与解析</h3>
+                <h3 data-i18n="popup.answerSection">答案与解析</h3>
                 <div id="answer-result">
-                    <p>尚未识别到题目，或无法找到答案。</p>
-                    <p>尝试手动点击<span style="font-weight:bold;">"重新识别"</span>按钮，或<a href="#" id="settings-link">配置API</a>以获得更强解析能力。</p>
+                    <p data-i18n="popup.noAnswerYet">尚未识别到题目，或无法找到答案。</p>
+                    <p><span data-i18n="popup.tryManualPrefix">尝试手动点击</span><span style="font-weight:bold;" data-i18n="popup.rerun">"重新识别"</span><span data-i18n="popup.or">，或</span><a href="#" id="settings-link" data-i18n="popup.configApi">配置API</a><span data-i18n="popup.configApiSuffix">以获得更强解析能力。</span></p>
                 </div>
             </div>
 
             <div class="actions">
-                <button id="manual-trigger">重新识别</button>
-                <button id="settings-btn">设置</button>
+                <button id="manual-trigger" data-i18n="popup.rerunBtn">重新识别</button>
+                <button id="settings-btn" data-i18n="popup.settingsBtn">设置</button>
             </div>
         </div>
 
         <div class="due-review" id="due-review" style="display:none;"></div>
 
         <footer>
-            <div class="status" id="footer-status">欢迎使用</div>
+            <div class="status" id="footer-status" data-i18n="popup.welcome">欢迎使用</div>
         </footer>
 
         <script type="module" src="./main.ts"></script>

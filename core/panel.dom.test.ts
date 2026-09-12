@@ -2,6 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPanel, clampPosition, type PanelActions } from './panel';
 import type { PanelData } from './panel';
+import { setLocaleOverride } from './i18n';
+
+// 断言中文面板文案，固定语言避免环境差异（jsdom navigator=en-US）
+setLocaleOverride('zh');
 
 const data: PanelData = {
   question: '什么是HTML的全称？',
