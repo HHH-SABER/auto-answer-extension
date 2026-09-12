@@ -1,7 +1,9 @@
 /**
  * 题目/选项 DOM 检测（仅内容脚本上下文使用）。
- * 策略：预定义选择器优先 → 启发式评分兜底。
+ * 策略（B3 平台适配器框架）：平台适配器选择器优先 → 通用选择器 → 启发式评分兜底。
+ * 平台专属选择器（如雨课堂 yt-* 家族）位于 core/adapters/，通用列表只保留跨平台模式。
  */
+import { getActiveAdapter, mergeSelectors } from './adapters';
 
 export interface DetectedOption {
   element: Element;
@@ -43,7 +45,11 @@ const OPTION_KEYWORDS = [
   '选项', '选择', 'choice', 'option', 'answer', 'A.', 'B.', 'C.', 'D.', 'a.', 'b.', 'c.', 'd.',
 ];
 
-const questionSelectors = [
+/**
+ * 通用选择器（跨平台兜底；平台专属选择器在 core/adapters/，检测时适配器优先）。
+ * 雨课堂 yt-* 家族已迁至 adapters/yuketang.ts（在其他平台是纯噪音）。
+ */
+export const GENERIC_QUESTION_SELECTORS = [
   '.question-container .question-title',
   '.exam-question .title',
   '.quiz-question .content',
@@ -95,18 +101,6 @@ const questionSelectors = [
   '.exam-item .question',
   '.current-question .question-text',
   '.question-text-container',
-  '.yt-question-main',
-  '.yt-question-stem',
-  '.yt-question-content',
-  '.yt-exam-question',
-  '.yt-practice-question',
-  '.yt-assessment-question',
-  '.yt-quiz-question',
-  '.yt-exam-item .yt-question',
-  '.yt-stem-content',
-  '.yt-question-description',
-  '[class*="yt-question"]',
-  '[class*="question-stem"]',
   '[class*="stem-content"]',
   '[class*="question-main"]',
   '[class*="question-description"]',
@@ -192,7 +186,11 @@ const questionSelectors = [
   '.exercise-content',
 ];
 
-const optionSelectors = [
+/**
+ * 通用选择器（跨平台兜底；平台专属选择器在 core/adapters/，检测时适配器优先）。
+ * 雨课堂 yt-* 家族已迁至 adapters/yuketang.ts。
+ */
+export const GENERIC_OPTION_SELECTORS = [
   '.options-container .option',
   '.exam-question .choice',
   '.quiz-options .option',
@@ -261,32 +259,6 @@ const optionSelectors = [
   '.option-item',
   '.choice-item',
   '.answer-option',
-  '.yt-option',
-  '.yt-choice',
-  '.yt-answer',
-  '.yt-option-item',
-  '.yt-choice-item',
-  '.yt-answer-option',
-  '.yt-option-label',
-  '.yt-choice-label',
-  '.yt-option-text',
-  '.yt-choice-text',
-  '.yt-answer-text',
-  '.yt-option-main',
-  '.yt-choice-main',
-  '.yt-option-wrapper',
-  '.yt-choice-wrapper',
-  '.yt-option-box',
-  '.yt-choice-box',
-  '.yt-radio-option',
-  '.yt-checkbox-option',
-  '.yt-true-false-option',
-  '.yt-multiple-choice-option',
-  '.yt-single-choice-option',
-  '.yt-judgment-option',
-  '[class*="yt-option"]',
-  '[class*="yt-choice"]',
-  '[class*="yt-answer"]',
   '[class*="option-item"]',
   '[class*="choice-item"]',
   '[class*="answer-option"]',
@@ -364,6 +336,40 @@ const optionSelectors = [
 ];
 
 // ======================
+// B3：适配器优先的选择器链（hostname 固定，缓存一次）
+// ======================
+
+let mergedSelectorCache: { question: string[]; option: string[] } | null = null;
+
+function questionSelectorList(): string[] {
+  if (!mergedSelectorCache) {
+    const adapter = getActiveAdapter();
+    mergedSelectorCache = {
+      question: mergeSelectors(adapter?.questionSelectors ?? [], GENERIC_QUESTION_SELECTORS),
+      option: mergeSelectors(adapter?.optionSelectors ?? [], GENERIC_OPTION_SELECTORS),
+    };
+  }
+  return mergedSelectorCache.question;
+}
+
+function optionSelectorList(): string[] {
+  if (!mergedSelectorCache) void questionSelectorList();
+  return mergedSelectorCache!.option;
+}
+
+/** 题干文本提取：适配器覆盖优先，默认通用增强提取 */
+export function extractQuestionText(element: Element): string {
+  const adapter = getActiveAdapter();
+  return adapter?.extractQuestionText?.(element) ?? enhancedTextExtraction(element);
+}
+
+/** 选项文本提取：适配器覆盖优先 */
+export function extractOptionText(element: Element): string {
+  const adapter = getActiveAdapter();
+  return adapter?.extractOptionText?.(element) ?? enhancedTextExtraction(element);
+}
+
+// ======================
 // 题目检测
 // ======================
 
@@ -379,7 +385,7 @@ export function detectQuestionElement(): Element | null {
     return cachedQuestion.el;
   }
 
-  for (const selector of questionSelectors) {
+  for (const selector of questionSelectorList()) {
     let elements: NodeListOf<Element>;
     try {
       elements = document.querySelectorAll(selector);
@@ -421,7 +427,7 @@ export function detectQuestionElements(max = 5): Element[] {
     if (found.length < max) found.push(el);
   };
 
-  for (const selector of questionSelectors) {
+  for (const selector of questionSelectorList()) {
     let elements: NodeListOf<Element>;
     try {
       elements = document.querySelectorAll(selector);
@@ -666,7 +672,7 @@ function collectHeuristicCandidates(): Array<{ el: Element; score: number }> {
 // ======================
 
 export function detectOptionElements(): DetectedOption[] {
-  for (const selector of optionSelectors) {
+  for (const selector of optionSelectorList()) {
     let elements: NodeListOf<Element>;
     try {
       elements = document.querySelectorAll(selector);
@@ -678,7 +684,7 @@ export function detectOptionElements(): DetectedOption[] {
       if (validOptions.length >= 2) {
         return validOptions.map((el) => ({
           element: el,
-          text: enhancedTextExtraction(el),
+          text: extractOptionText(el),
         }));
       }
     }
@@ -771,7 +777,7 @@ function findOptionsByHeuristics(): DetectedOption[] {
     if (!(candidate as HTMLElement).offsetParent) continue;
 
     if (isValidOptionElement(candidate)) {
-      options.push({ element: candidate, text: enhancedTextExtraction(candidate) });
+      options.push({ element: candidate, text: extractOptionText(candidate) });
     }
     if (options.length >= 8) break;
   }

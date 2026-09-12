@@ -1,6 +1,6 @@
 {
   "name": "auto-answer-extension",
-  "version": "1.13.2",
+  "version": "1.14.0",
   "description": "智能题库助手 - 自动识别题目，提供答案和解析（学习辅助工具）",
   "private": true,
   "type": "module",

@@ -6,9 +6,9 @@ import { send, notify } from '../core/messaging';
 import {
   detectQuestionElement,
   detectQuestionElements,
-  assignOptionsToQuestions,
   detectOptionElements,
-  enhancedTextExtraction,
+  extractQuestionText,
+  assignOptionsToQuestions,
   isSupportedLearningPage,
   type QuestionData,
 } from '../core/detect';
@@ -170,7 +170,7 @@ export default defineContentScript({
       if (!questionEl) return null;
 
       const options = detectOptionElements();
-      const questionText = cleanText(enhancedTextExtraction(questionEl));
+      const questionText = cleanText(extractQuestionText(questionEl));
 
       const processedOptions = await Promise.all(
         options.map(async (option) => {
@@ -197,7 +197,7 @@ export default defineContentScript({
       const optionGroups = assignOptionsToQuestions(questionEls, detectOptionElements());
       return Promise.all(
         questionEls.map(async (el, i) => {
-          const questionText = cleanText(enhancedTextExtraction(el));
+          const questionText = cleanText(extractQuestionText(el));
           const processedOptions = await Promise.all(
             (optionGroups[i] ?? []).map(async (option) => {
               if (option.text.length < 2) {

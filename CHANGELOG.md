@@ -5,6 +5,19 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.14.0] - 2026-09-12
+
+### B3：平台适配器框架（每平台一模块，启发式降为兜底）
+
+#### 变更
+- **适配器框架**（`core/adapters/`）：`PlatformAdapter` 接口（平台 ID/域名后缀/题干与选项选择器/文本提取覆盖/verified 实测标记）+ 注册表（`resolveAdapterByHostname` 域名后缀精确匹配防 `notyuketang.cn` 误命中、`getActiveAdapter` 运行时入口、`mergeSelectors` 适配器优先合并去重）。
+- **五平台适配器模块**：yuketang（yt-* 家族，verified）、rainclassroom（复用 yuketang——同源同 DOM）、xuetangx/icourse163（推断选择器，verified=false）、zhihuishu（空占位——实测后补选择器即接入，检测链路零改动）。
+- **检测链路重构**（core/detect.ts）：选择器迭代改为「适配器专属 → 通用 → 启发式」三级；通用列表中的 yt-* 家族（26+11 条）迁至雨课堂适配器（非雨课堂页面不再空扫描）；新增 `extractQuestionText`/`extractOptionText` 导出（适配器文本提取覆盖点），content.ts 题干采集切换至前者；通用选择器导出为 `GENERIC_*_SELECTORS`（去重后 134→133，清理历史重复条目）。
+- 行为影响：雨课堂系页面平台精确选择器先于通配模式命中（精度提升）；其余平台走通用+启发式（与旧行为一致）。
+
+#### 测试
+- 新增 `core/adapters.test.ts` 11 用例：域名解析（裸域/子域/大小写/防相似域误命中）、五平台注册契约、rainclassroom 复用断言、yt-* 迁出断言、域名无重叠、mergeSelectors（前置/去重/空适配器退化）。
+
 ## [1.13.2] - 2026-09-12
 
 ### AI SDK image part 弃用迁移 + 能力行格式化抽纯函数
