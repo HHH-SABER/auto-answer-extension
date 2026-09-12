@@ -15,9 +15,21 @@ export const LEARNING_PLATFORM_MATCHES = [
 const OPTIONAL_HOST_PATTERNS = [
   'https://api.deepseek.com/*',
   'https://api.moonshot.cn/*',
+  'https://open.bigmodel.cn/*',
   'https://openrouter.ai/*',
   'http://localhost/*',
   'http://127.0.0.1/*',
+];
+
+/** 预设供应商 API 域名 + 本地模型端点（Chrome MV3 扩展页/Service Worker CSP connect-src 同步放行） */
+const PROVIDER_API_ORIGINS = [
+  'https://dashscope.aliyuncs.com',
+  'https://api.deepseek.com',
+  'https://api.moonshot.cn',
+  'https://open.bigmodel.cn',
+  // 本地模型（Ollama 11434 / LM Studio 1234 / vLLM 8000 等任意端口）
+  'http://localhost:*',
+  'http://127.0.0.1:*',
 ];
 
 export default defineConfig({
@@ -62,8 +74,7 @@ export default defineConfig({
     ...(manifestVersion === 3
       ? {
           content_security_policy: {
-            extension_pages:
-              "default-src 'self'; script-src 'self'; object-src 'self'; connect-src https://dashscope.aliyuncs.com; frame-src 'none'",
+            extension_pages: `default-src 'self'; script-src 'self'; object-src 'self'; connect-src ${PROVIDER_API_ORIGINS.join(' ')}; frame-src 'none'`,
           },
         }
       : {

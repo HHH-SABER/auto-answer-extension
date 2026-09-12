@@ -44,10 +44,13 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(warMatches.every((m: string) => m.startsWith('*://*.'))).toBe(true);
   });
 
-  it('CSP 未包含通配的 aliyuncs 域名', () => {
+  it('CSP 未包含通配的 aliyuncs 域名；本地模型端点已放行', () => {
     const csp: string = manifest.content_security_policy?.extension_pages ?? '';
     expect(csp).not.toContain('*.aliyuncs.com');
     expect(csp).toContain('https://dashscope.aliyuncs.com');
+    // 本地模型接入（Ollama/LM Studio 等任意端口）
+    expect(csp).toContain('http://localhost:*');
+    expect(csp).toContain('http://127.0.0.1:*');
   });
 
   it('可选主机权限仅包含已知供应商与本地端点（B1 供应商预设）', () => {

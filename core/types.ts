@@ -11,7 +11,7 @@ export interface AnswerResult {
 export type RpcResult<T> = { success: true; result: T } | { success: false; error: string };
 
 /** B1 供应商预设（均走 OpenAI 兼容协议） */
-export type ProviderId = 'qwen' | 'deepseek' | 'moonshot' | 'custom';
+export type ProviderId = 'qwen' | 'deepseek' | 'moonshot' | 'glm' | 'custom';
 
 export interface Settings {
   useThirdPartyAPI: boolean;
@@ -26,6 +26,22 @@ export interface Settings {
   visionEnabled: boolean;
   /** 视觉模型名覆盖（留空使用预设默认） */
   visionModel: string;
+  /** 独立视觉 API：与解析供应商解耦（解析模型无多模态能力时仍可接入视觉模型） */
+  visionIndependent: boolean;
+  /** 独立视觉供应商（visionIndependent 时生效；deepseek 无视觉模型不在选项内） */
+  visionProviderId: ProviderId;
+  /** 独立视觉供应商为 custom 时的 OpenAI 兼容 baseURL */
+  visionCustomBaseUrl: string;
+  /** 独立视觉供应商密钥（保存在 storage.local） */
+  visionApiKey: string;
+  /** 本地解析模型：开启后解析链路走本地端点（优先于云供应商） */
+  localParseEnabled: boolean;
+  localParseBaseUrl: string;
+  localParseModel: string;
+  /** 本地视觉模型：开启后视觉链路走本地端点（优先于独立视觉 API） */
+  localVisionEnabled: boolean;
+  localVisionBaseUrl: string;
+  localVisionModel: string;
   /** D2 分级模型：默认用便宜模型，低置信自动升级强模型 */
   tieredModel: boolean;
   enableLocalDB: boolean;

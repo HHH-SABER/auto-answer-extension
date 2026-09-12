@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import type { Settings, ProviderId } from './types';
 
-const PROVIDER_IDS: ProviderId[] = ['qwen', 'deepseek', 'moonshot', 'custom'];
+const PROVIDER_IDS: ProviderId[] = ['qwen', 'deepseek', 'moonshot', 'glm', 'custom'];
 
 export const DEFAULT_SETTINGS: Settings = {
   useThirdPartyAPI: true,
@@ -11,6 +11,16 @@ export const DEFAULT_SETTINGS: Settings = {
   apiKey: '',
   visionEnabled: true,
   visionModel: '',
+  visionIndependent: false,
+  visionProviderId: 'glm',
+  visionCustomBaseUrl: '',
+  visionApiKey: '',
+  localParseEnabled: false,
+  localParseBaseUrl: '',
+  localParseModel: '',
+  localVisionEnabled: false,
+  localVisionBaseUrl: '',
+  localVisionModel: '',
   tieredModel: true,
   enableLocalDB: true,
   isEnabled: true,
@@ -19,7 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 /**
  * 读取设置。
- * 注意：API 密钥保存在 storage.local（不随浏览器账号云同步），其余保存在 storage.sync。
+ * 注意：API 密钥（解析与视觉）保存在 storage.local（不随浏览器账号云同步），其余保存在 storage.sync。
  * 迁移：旧版 apiType/customEndpoint/customModel → providerId/baseUrl/modelName。
  */
 export async function getSettings(): Promise<Settings> {
@@ -33,6 +43,15 @@ export async function getSettings(): Promise<Settings> {
     'modelName',
     'visionEnabled',
     'visionModel',
+    'visionIndependent',
+    'visionProviderId',
+    'visionCustomBaseUrl',
+    'localParseEnabled',
+    'localParseBaseUrl',
+    'localParseModel',
+    'localVisionEnabled',
+    'localVisionBaseUrl',
+    'localVisionModel',
     'tieredModel',
     // 旧版字段（迁移用）
     'apiType',
@@ -40,13 +59,17 @@ export async function getSettings(): Promise<Settings> {
     'customModel',
   ])) as Record<string, unknown>;
 
-  const localData = (await browser.storage.local.get(['apiKey'])) as Record<string, unknown>;
+  const localData = (await browser.storage.local.get(['apiKey', 'visionApiKey'])) as Record<string, unknown>;
 
   const providerId: ProviderId = PROVIDER_IDS.includes(syncData.providerId as ProviderId)
     ? (syncData.providerId as ProviderId)
     : syncData.apiType === 'custom'
       ? 'custom'
       : 'qwen';
+
+  const visionProviderId: ProviderId = PROVIDER_IDS.includes(syncData.visionProviderId as ProviderId)
+    ? (syncData.visionProviderId as ProviderId)
+    : 'glm';
 
   const baseUrl =
     typeof syncData.baseUrl === 'string' && syncData.baseUrl
@@ -70,6 +93,16 @@ export async function getSettings(): Promise<Settings> {
     apiKey: typeof localData.apiKey === 'string' ? localData.apiKey : '',
     visionEnabled: syncData.visionEnabled !== false,
     visionModel: typeof syncData.visionModel === 'string' ? syncData.visionModel : '',
+    visionIndependent: syncData.visionIndependent === true,
+    visionProviderId,
+    visionCustomBaseUrl: typeof syncData.visionCustomBaseUrl === 'string' ? syncData.visionCustomBaseUrl : '',
+    visionApiKey: typeof localData.visionApiKey === 'string' ? localData.visionApiKey : '',
+    localParseEnabled: syncData.localParseEnabled === true,
+    localParseBaseUrl: typeof syncData.localParseBaseUrl === 'string' ? syncData.localParseBaseUrl : '',
+    localParseModel: typeof syncData.localParseModel === 'string' ? syncData.localParseModel : '',
+    localVisionEnabled: syncData.localVisionEnabled === true,
+    localVisionBaseUrl: typeof syncData.localVisionBaseUrl === 'string' ? syncData.localVisionBaseUrl : '',
+    localVisionModel: typeof syncData.localVisionModel === 'string' ? syncData.localVisionModel : '',
     tieredModel: syncData.tieredModel !== false,
     enableLocalDB: syncData.enableLocalDB !== false,
     isEnabled: syncData.isEnabled !== false,
@@ -79,13 +112,16 @@ export async function getSettings(): Promise<Settings> {
 
 /** 保存设置（密钥写 local，其余写 sync） */
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {
-  const { apiKey, ...syncPatch } = patch;
+  const { apiKey, visionApiKey, ...syncPatch } = patch;
   const ops: Promise<unknown>[] = [];
   if (Object.keys(syncPatch).length > 0) {
     ops.push(browser.storage.sync.set(syncPatch));
   }
-  if (apiKey !== undefined) {
-    ops.push(browser.storage.local.set({ apiKey }));
+  const localPatch: Record<string, string> = {};
+  if (apiKey !== undefined) localPatch.apiKey = apiKey;
+  if (visionApiKey !== undefined) localPatch.visionApiKey = visionApiKey;
+  if (Object.keys(localPatch).length > 0) {
+    ops.push(browser.storage.local.set(localPatch));
   }
   await Promise.all(ops);
 }
@@ -95,7 +131,7 @@ export async function initializeSettings(): Promise<void> {
   const existing = (await browser.storage.sync.get(Object.keys(DEFAULT_SETTINGS))) as Record<string, unknown>;
   const missing: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
-    if (key === 'apiKey') continue; // 密钥不入 sync
+    if (key === 'apiKey' || key === 'visionApiKey') continue; // 密钥不入 sync
     if (!(key in existing)) missing[key] = value;
   }
   if (Object.keys(missing).length > 0) {

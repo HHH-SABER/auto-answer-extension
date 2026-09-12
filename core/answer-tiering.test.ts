@@ -12,6 +12,16 @@ function makeSettings(patch: Partial<Settings> = {}): Settings {
     apiKey: 'k',
     visionEnabled: true,
     visionModel: '',
+    visionIndependent: false,
+    visionProviderId: 'glm',
+    visionCustomBaseUrl: '',
+    visionApiKey: '',
+    localParseEnabled: false,
+    localParseBaseUrl: '',
+    localParseModel: '',
+    localVisionEnabled: false,
+    localVisionBaseUrl: '',
+    localVisionModel: '',
     tieredModel: true,
     enableLocalDB: true,
     isEnabled: true,
@@ -125,11 +135,13 @@ describe('resolveWithTiering（D2 分级模型编排）', () => {
     expect(r.lowConfidence).toBe(true);
   });
 
-  it('预设契约：qwen plus→max，deepseek chat→reasoner，custom 无强模型', () => {
+  it('预设契约：qwen plus→max，deepseek chat→reasoner，glm flash→5.3，custom 无强模型', () => {
     expect(PROVIDER_PRESETS.qwen.model).toBe('qwen-plus');
     expect(PROVIDER_PRESETS.qwen.strongModel).toBe('qwen-max');
     expect(PROVIDER_PRESETS.deepseek.model).toBe('deepseek-chat');
     expect(PROVIDER_PRESETS.deepseek.strongModel).toBe('deepseek-reasoner');
+    expect(PROVIDER_PRESETS.glm.model).toBe('glm-4.7-flash');
+    expect(PROVIDER_PRESETS.glm.strongModel).toBe('glm-5.3');
     expect(PROVIDER_PRESETS.custom.strongModel).toBe('');
   });
 });

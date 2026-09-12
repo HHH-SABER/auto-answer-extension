@@ -18,12 +18,13 @@
 
         <label for="provider-id">解析供应商</label>
         <select id="provider-id">
-            <option value="qwen">通义千问（DashScope）</option>
+            <option value="qwen">通义千问</option>
             <option value="deepseek">DeepSeek</option>
             <option value="moonshot">Moonshot Kimi</option>
+            <option value="glm">智谱 GLM</option>
             <option value="custom">自定义（OpenAI 兼容）</option>
         </select>
-        <div class="note">切换供应商后首次保存时会请求对应域名的访问授权</div>
+        <div class="note">切换供应商后首次保存时会请求对应域名的访问授权；模型是否支持图片以「模型名称」旁的实时判定为准</div>
 
         <div id="custom-api-section" style="display:none;">
             <label for="custom-base-url">自定义 baseURL</label>
@@ -32,7 +33,8 @@
         </div>
 
         <label for="model-name">模型名称</label>
-        <input type="text" id="model-name" placeholder="留空使用预设默认（如 qwen-max / deepseek-chat）">
+            <input type="text" id="model-name" placeholder="留空使用预设默认（如 qwen-max / deepseek-chat）">
+            <div id="model-status" class="model-status"></div>
 
         <label for="api-key">API密钥</label>
         <input type="password" id="api-key" placeholder="请输入您的API密钥">
@@ -46,19 +48,80 @@
         <div class="note">使用本地题库（IndexedDB）进行快速匹配，命中后无需调用API</div>
 
         <label>
+            <input type="checkbox" id="tiered-model-enabled">
+            启用分级模型（推荐）
+        </label>
+        <div class="note">日常请求使用便宜模型，答案与选项不匹配时自动升级强模型重答一次，兼顾成本与质量；自定义/本地供应商不支持分级</div>
+
+        <hr>
+        <h2>视觉模型 API</h2>
+        <div class="note">视觉链路与解析供应商解耦：解析模型无多模态能力（如 DeepSeek）时，可接入独立视觉 API 或本地视觉模型</div>
+
+        <label>
             <input type="checkbox" id="vision-enabled">
             启用图片题视觉识别
         </label>
         <div class="note">题干为图片时自动截图发送给视觉模型识别（费用较高，仅图片题触发）；关闭后图片题回退到本地 OCR</div>
 
         <label>
-            <input type="checkbox" id="tiered-model-enabled">
-            启用分级模型（推荐）
+            <input type="checkbox" id="vision-independent">
+            接入独立视觉 API（与解析供应商解耦）
         </label>
-        <div class="note">日常请求使用便宜模型，答案与选项不匹配时自动升级强模型重答一次，兼顾成本与质量；自定义供应商不支持分级</div>
+        <div class="note">图片题改由下方独立配置的视觉供应商识别，与解析模型互不影响</div>
 
-        <label for="vision-model">视觉模型名称</label>
-        <input type="text" id="vision-model" placeholder="qwen-vl-plus">
+        <div id="vision-independent-section" style="display:none;">
+            <label for="vision-provider-id">视觉供应商</label>
+            <select id="vision-provider-id">
+                <option value="qwen">通义千问</option>
+                <option value="moonshot">Moonshot Kimi</option>
+                <option value="glm">智谱 GLM</option>
+                <option value="custom">自定义（OpenAI 兼容）</option>
+            </select>
+            <div id="vision-custom-section" style="display:none;">
+                <label for="vision-custom-base-url">视觉 baseURL</label>
+                <input type="text" id="vision-custom-base-url" placeholder="https://example.com/v1">
+                <div class="note">OpenAI 兼容 baseURL（不含 /chat/completions）</div>
+            </div>
+            <label for="vision-api-key">视觉 API 密钥</label>
+            <input type="password" id="vision-api-key" placeholder="该视觉供应商的密钥">
+            <div class="note"><strong>注意:</strong> 密钥仅保存在本机浏览器（storage.local），不随账号云同步</div>
+        </div>
+
+        <label for="vision-model">视觉模型名称（跟随解析供应商/独立接入时，留空使用预设）</label>
+        <input type="text" id="vision-model" placeholder="如 qwen-vl-plus / glm-4.6v-flash">
+        <div id="vision-model-status" class="model-status"></div>
+
+        <div id="vision-status" class="vision-status"></div>
+
+        <hr>
+        <h2>本地模型接入</h2>
+        <div class="note">接入本地部署的 OpenAI 兼容服务（Ollama / LM Studio / vLLM 等），可单独或同时启用；开启后优先于上方云供应商配置，且无需 API 密钥</div>
+
+        <label>
+            <input type="checkbox" id="local-parse-enabled">
+            启用本地解析模型
+        </label>
+        <div id="local-parse-section" style="display:none;">
+            <label for="local-parse-base-url">本地解析端点</label>
+            <input type="text" id="local-parse-base-url" placeholder="http://127.0.0.1:11434/v1（Ollama）/ http://127.0.0.1:1234/v1（LM Studio）">
+            <label for="local-parse-model">解析模型名</label>
+            <input type="text" id="local-parse-model" placeholder="如 qwen2.5:7b / deepseek-r1:8b">
+            <button type="button" id="test-local-parse-btn" class="test-btn">测试连接</button>
+            <span id="local-parse-test-result" class="test-result"></span>
+        </div>
+
+        <label>
+            <input type="checkbox" id="local-vision-enabled">
+            启用本地视觉模型（优先于独立视觉 API）
+        </label>
+        <div id="local-vision-section" style="display:none;">
+            <label for="local-vision-base-url">本地视觉端点</label>
+            <input type="text" id="local-vision-base-url" placeholder="http://127.0.0.1:11434/v1">
+            <label for="local-vision-model">本地视觉模型名</label>
+            <input type="text" id="local-vision-model" placeholder="如 qwen2.5vl:7b / minicpm-v:8b">
+            <button type="button" id="test-local-vision-btn" class="test-btn">测试连接</button>
+            <span id="local-vision-test-result" class="test-result"></span>
+        </div>
 
         <button id="save-btn">保存设置</button>
 

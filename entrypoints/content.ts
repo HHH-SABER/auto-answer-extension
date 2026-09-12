@@ -15,6 +15,7 @@ import {
 import { cleanText, extractOptionLetter, stripOptionPrefix, normalizeForCompare, normalizeQuestionKey } from '../core/text';
 import { recognizeTextWithOCR, captureElementImage } from '../core/ocr';
 import { getSettings } from '../core/settings';
+import { isVisionConfigured } from '../core/chains';
 import { overrideAntiCopyStyles, overrideAntiCopyEvents } from '../core/anti-copy';
 import { ToastController, type ToastType } from '../core/toast';
 import { createPanel, type PanelData, type PanelHandle, type PanelActions } from '../core/panel';
@@ -257,7 +258,10 @@ export default defineContentScript({
           let visionCandidate = false;
           try {
             const settings = await getSettings();
-            visionCandidate = settings.visionEnabled && settings.useThirdPartyAPI && !!settings.apiKey;
+            // 视觉链路可用性：本地/独立视觉已配置即可（无多模态解析供应商不再阻断图片题）
+            const apiAllowed =
+              settings.useThirdPartyAPI || settings.localParseEnabled || settings.localVisionEnabled;
+            visionCandidate = settings.visionEnabled && apiAllowed && isVisionConfigured(settings);
           } catch {
             visionCandidate = false;
           }

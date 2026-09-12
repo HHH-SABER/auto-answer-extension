@@ -5,6 +5,60 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.12.0] - 2026-09-12
+
+### 新增：模型多模态能力识别（输入模型名实时判定，取代静态备注）
+
+#### 变更
+- **模型能力数据库**（`core/model-capabilities.ts`）：内置主流模型多模态支持状态（精确条目 + 模型族前缀两层），按用户关键信息登记 **DeepSeek v4.1 Flash（已支持多模态，v4.1 系列族）** 与 **智谱 GLM-5.2（纯文本）**；覆盖通义/Kimi/OpenAI/Anthropic/Google/豆包及 Ollama 本地模型（llava、minicpm-v、qwen2.5vl 等）。扩展模型只需在 MODELS/FAMILIES 表加一行，算法零改动。
+- **四级匹配算法**：别名（gpt4o/ds4flash 等）→ 精确 ID → 模型族最长前缀（词边界校验，版本号中的"."不作为边界）→ 名称视觉特征启发式（vl/vision/omni/ocr 词边界+数字邻接）；未收录不猜测（null），由 UI 回落供应商级默认。归一化处理大小写/下划线/组织前缀（qwen/…）/Ollama 标签（:7b）/日期后缀（-0809、-20250801）。
+- **UI 实时判定**：options 页「模型名称」「视觉模型名称」输入即出状态行（✓ 多模态 / ✗ 纯文本 / ？未收录），留空时按预设默认模型判定；供应商选项移除静态"（原生多模态）/（请接入视觉API使用）"备注；多模态命中但供应商无独立视觉端点（如 DeepSeek）时提示图片题接入方式；视觉模型误填纯文本模型时强提示"图片题将失败"。
+- 供应商预设与库的契约测试锁定（预设视觉模型必须判多模态、预设文本模型必须判纯文本），防库表漂移。
+- **更新机制（第 6 点，用户决策 = 方案 A）**：库随扩展版本内置发布，无运行时拉取、无新增权限与网络请求；时效性跟随发版节奏，发版时核对 MODELS/FAMILIES。数据层保持可插拔，未来若需时效更强的方案（远端 JSON 拉取）可无缝升级。
+- **视觉 API 兼容性加固**：4xx 回退策略细化——400/422（多为"参数不支持"，如部分视觉端点不支持 response_format 结构化输出）回退自由文本/非流式仍可成功，401/403/404 等认证资源类错误保持快速失败；新增 `tests/vision-compat.test.ts` 7 用例（stub 全局 fetch 走真实 AI SDK 管线）：验证通义 compatible-mode / bigmodel / Moonshot / 本地 Ollama 端点 URL 与模型名透传、image part 序列化为 OpenAI image_url+base64 形态、解析密钥 vs 独立视觉密钥 vs 本地占位符鉴权、DeepSeek 剥图降级、400 回退仍带图、401 快速失败。
+
+#### 测试
+- 新增 `core/model-capabilities.test.ts` 19 用例：用户指定关键用例（deepseek-v4.1-flash 多模态 / glm-5.2 纯文本）、归一化变体（组织前缀/Ollama 标签/日期后缀/大小写）、词边界防误吞（qwen2.5vl 走启发式、deepseek-v4.10 不命中 v4.1 族、llama3.2-vision 优先于 llama3 文本族）、别名、未收录 null、预设契约、库表完整性。全量 200→207（含 vision-compat 7 用例）。
+
+## [1.11.1] - 2026-09-12
+
+### 修复：设置持久化污染 + 持久化测试
+
+#### 修复
+- **保存设置不再覆盖扩展开关状态**：options 页 `formSettings()` 硬编码的 `isEnabled: true` / `maxRetries: 3` 会随保存落盘——每次保存都强制重新启用扩展（Alt+S 关闭状态被静默清除）。持久化时剔除这两个非表单字段（由 popup/快捷键管理），与 v1.6.0 起的实际语义对齐。
+- 本地模型配置持久化链路核查：本地解析/本地视觉六字段（开关/端点/模型名）保存至 `storage.sync`、打开选项页回填表单的读写路径均已验证；独立视觉密钥 `visionApiKey` 与解析密钥同存 `storage.local`（不云同步）。
+
+#### 测试
+- 新增 `core/settings.test.ts` 9 用例（mock wxt/browser 双存储区）：首次运行默认值写入（密钥不入 sync）、已有值不覆盖、旧版字段迁移（apiType/customEndpoint/customModel）、非法 providerId 回退、本地模型六字段保存读回、密钥 local/sync 拆分、未传键不覆盖已有状态（isEnabled 保持 false）、未传密钥不清空已存密钥；追加 `tests/options-persistence.test.ts` 3 集成用例（jsdom + 真实 index.html 结构驱动 options 页）：storage 配置打开页面回填表单 + 无多模态警示语联动、保存落盘分区（本地模型配置→sync / 密钥→local）+ isEnabled/maxRetries 不被覆盖（v1.11.1 回归核心断言）、保存后重开页面完整 round-trip + 视觉状态指示 ok 级。合计 178→181。
+
+## [1.11.0] - 2026-09-12
+
+### 视觉模型 API 解耦 + 本地模型接入
+
+#### 变更
+- **视觉 API 独立接入**：视觉链路与解析供应商完全解耦（端点/密钥/模型独立）。解析模型无多模态能力（如 DeepSeek）时，可接入独立视觉 API（预设 qwen/moonshot/glm 或任意 OpenAI 兼容端点）协同工作；`visionApiKey` 存 storage.local。新增 `core/presets.ts`（预设数据无 SDK 依赖）与 `core/chains.ts`（双链路解析纯函数）。
+- **本地模型接入**：支持本地部署的 OpenAI 兼容服务（Ollama / LM Studio / vLLM 等）。本地解析与本地视觉为两个独立开关（可仅视觉 / 仅解析 / 同时接入），本地端点无需 API 密钥（占位符通过 SDK 校验），开启后优先于云供应商；CSP connect-src 放行 `http://localhost:*` / `http://127.0.0.1:*`，测试连接按钮请求本地端点授权并 GET /models 校验。
+- **提示系统**：选择无多模态解析模型且未接入视觉 API 时显示"使用无多模态模型不接入视觉模型API无法使用"；DeepSeek 选项标注"（请接入视觉API使用）"；原生多模态模型显示"原生多模态模型无需接入视觉模型"；视觉接入状态指示器（绿/黄）实时反映当前链路。
+- **管线守卫下沉**：密钥校验移至 providers 层按链路判定（解析/视觉/本地各自校验，本地免密钥）；本地模型不受云端 API 开关限制；批量来源标注支持本地解析模型；视觉链路不分级（无视觉强模型预设，升级即同模型重问）。
+- D2 分级扩展：本地解析/自定义供应商不分级（无法预知强模型）。
+
+#### 测试
+- 新增 chains.test.ts 17 用例：解析/视觉链路矩阵（预设/自定义/本地/独立/继承）、提示语精确断言（含三条产品文案）、来源标注。
+- providers.test.ts 新增 3 用例：DeepSeek+独立视觉 API、本地视觉、本地解析来源标注；既有断言迁移至链路解析。
+- build.test.ts 新增本地端点 CSP 断言；全量 tsc 0 错误 / lint 0 错误 / 双目标构建通过。
+
+## [1.10.0] - 2026-09-12
+
+### 新增：智谱 GLM 供应商预设
+
+#### 变更
+- 供应商预设新增「智谱 GLM（BigModel）」：`https://open.bigmodel.cn/api/paas/v4`（OpenAI 兼容），一级 `glm-4.7-flash`（免费）→ 二级强模型 `glm-5.3`，视觉模型 `glm-4.6v-flash`（免费）；`open.bigmodel.cn` 纳入可选域名运行时授权与扩展页 CSP connect-src。
+- 供应商视觉能力标记（`providerSupportsVision`）：无视觉模型的供应商不再发送截图。修复 DeepSeek 图片题 bug——旧版把截图发给 `deepseek-chat`（纯文本模型）必返 4xx 且无兜底；现在 content 侧直接走本地 OCR，background 侧兜底剥图降级纯文本。
+- 选项页联动：选择无视觉能力的供应商时禁用视觉开关与视觉模型输入，并显示原因说明。
+
+#### 测试
+- 新增 3 用例：DeepSeek 图片输入自动剥图降级、GLM 预设解析与来源标注、预设契约补 glm 档位。
+
 ## [1.9.0] - 2026-09-11
 
 ### 工程化（UPGRADE_PLAN C1/C2）

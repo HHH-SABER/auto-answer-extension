@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { fetchAnswerWithRetry, fetchAnswerBatch, resolveModelId, hasStrongModel, type ModelFactory } from './providers';
+import { fetchAnswerWithRetry, fetchAnswerBatch, hasStrongModel, resolveParsingChain, strongModelFor, type ModelFactory } from './providers';
 import type { Settings } from './types';
 
 const baseSettings: Settings = {
@@ -11,6 +11,16 @@ const baseSettings: Settings = {
   apiKey: 'sk-test-1234567890',
   visionEnabled: true,
   visionModel: '',
+  visionIndependent: false,
+  visionProviderId: 'glm',
+  visionCustomBaseUrl: '',
+  visionApiKey: '',
+  localParseEnabled: false,
+  localParseBaseUrl: '',
+  localParseModel: '',
+  localVisionEnabled: false,
+  localVisionBaseUrl: '',
+  localVisionModel: '',
   tieredModel: true,
   enableLocalDB: true,
   isEnabled: true,
@@ -90,6 +100,94 @@ describe('fetchAnswerWithRetry（AI SDK 管线）', () => {
     expect(result.source).toBe('通义千问（视觉）');
     const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
     expect(JSON.stringify(body)).toContain('data:image/jpeg;base64,XXX');
+  });
+
+  it('无视觉能力供应商（DeepSeek）：图片输入自动剥图降级为纯文本', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion(OK_JSON));
+    const result = await fetchAnswerWithRetry(
+      { ...baseSettings, providerId: 'deepseek' },
+      '',
+      [],
+      'data:image/jpeg;base64,XXX',
+      mockModelFactory(fetchMock),
+    );
+
+    // 无（视觉）后缀，请求体不含 image part
+    expect(result.source).toBe('DeepSeek');
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    expect(JSON.stringify(body)).not.toContain('data:image/jpeg;base64,XXX');
+  });
+
+  it('无视觉能力供应商（DeepSeek）+ 独立视觉API：图片发给独立视觉链路，来源标注视觉供应商', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion(OK_JSON));
+    const result = await fetchAnswerWithRetry(
+      {
+        ...baseSettings,
+        providerId: 'deepseek',
+        visionIndependent: true,
+        visionProviderId: 'glm',
+        visionApiKey: 'vk-test',
+      },
+      '',
+      [],
+      'data:image/jpeg;base64,XXX',
+      mockModelFactory(fetchMock),
+    );
+
+    expect(result.source).toBe('智谱 GLM（视觉）');
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    expect(JSON.stringify(body)).toContain('data:image/jpeg;base64,XXX');
+  });
+
+  it('本地视觉模型：图片正常发送，来源标注本地视觉模型', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion(OK_JSON));
+    const result = await fetchAnswerWithRetry(
+      {
+        ...baseSettings,
+        providerId: 'deepseek',
+        localVisionEnabled: true,
+        localVisionBaseUrl: 'http://127.0.0.1:11434/v1',
+        localVisionModel: 'qwen2.5vl:7b',
+      },
+      '',
+      [],
+      'data:image/jpeg;base64,XXX',
+      mockModelFactory(fetchMock),
+    );
+
+    expect(result.source).toBe('本地视觉模型');
+    const body = JSON.parse(String(fetchMock.mock.calls[0]![1]?.body));
+    expect(JSON.stringify(body)).toContain('data:image/jpeg;base64,XXX');
+  });
+
+  it('本地解析模型：来源标注本地解析模型', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion(OK_JSON));
+    const result = await fetchAnswerWithRetry(
+      {
+        ...baseSettings,
+        localParseEnabled: true,
+        localParseBaseUrl: 'http://127.0.0.1:11434/v1',
+        localParseModel: 'qwen2.5:7b',
+      },
+      '题目',
+      [],
+      undefined,
+      mockModelFactory(fetchMock),
+    );
+
+    expect(result.source).toBe('本地解析模型');
+  });
+
+  it('GLM 预设：来源标注与链路解析', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(completion(OK_JSON));
+    const settings = { ...baseSettings, providerId: 'glm' as const };
+
+    const result = await fetchAnswerWithRetry(settings, '题目', [], undefined, mockModelFactory(fetchMock));
+    expect(result.source).toBe('智谱 GLM');
+
+    expect(resolveParsingChain(settings)?.model).toBe('glm-4.7-flash');
+    expect(strongModelFor(settings)).toBe('glm-5.3');
+    expect(hasStrongModel(settings)).toBe(true);
   });
 
   it('custom 供应商：baseURL 未配置时抛错', async () => {
@@ -205,12 +303,14 @@ describe('fetchAnswerBatch（D2 批量链路）', () => {
     ).rejects.toThrow('自定义端点未配置');
   });
 
-  it('resolveModelId 分级解析：覆盖优先、升级走 strongModel', () => {
-    expect(resolveModelId(baseSettings, false, 1)).toBe('qwen-plus');
-    expect(resolveModelId(baseSettings, false, 2)).toBe('qwen-max');
-    expect(resolveModelId({ ...baseSettings, modelName: 'my-model' }, false, 1)).toBe('my-model');
-    expect(resolveModelId({ ...baseSettings, modelName: 'my-model' }, false, 2)).toBe('qwen-max');
+  it('链路解析：覆盖优先、升级走 strongModel、本地/自定义不分级', () => {
+    expect(resolveParsingChain(baseSettings)?.model).toBe('qwen-plus');
+    expect(strongModelFor(baseSettings)).toBe('qwen-max');
+    expect(resolveParsingChain({ ...baseSettings, modelName: 'my-model' })?.model).toBe('my-model');
+    expect(strongModelFor({ ...baseSettings, modelName: 'my-model' })).toBe('qwen-max');
     expect(hasStrongModel({ ...baseSettings, tieredModel: false })).toBe(false);
     expect(hasStrongModel({ ...baseSettings, providerId: 'custom' })).toBe(false);
+    expect(strongModelFor({ ...baseSettings, localParseEnabled: true, localParseBaseUrl: 'http://127.0.0.1:11434/v1', localParseModel: 'm' })).toBeNull();
+    expect(hasStrongModel({ ...baseSettings, modelName: 'qwen-max' })).toBe(false);
   });
 });

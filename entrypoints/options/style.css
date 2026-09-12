@@ -91,3 +91,34 @@ kbd {
     width: auto;
     margin: 0;
 }
+.vision-status,
+.model-status {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-radius: 4px;
+    font-size: 0.9em;
+}
+.vision-status.ok,
+.model-status.ok {
+    background-color: #dff0d8;
+    color: #3c763d;
+}
+.vision-status.warn,
+.model-status.warn {
+    background-color: #fcf8e3;
+    color: #8a6d3b;
+    border: 1px solid #faebcc;
+}
+.test-btn {
+    margin-top: 10px;
+    padding: 5px 12px;
+    font-size: 0.85em;
+}
+.test-result {
+    display: inline-block;
+    margin-left: 10px;
+    font-size: 0.85em;
+    font-weight: normal;
+}
+.test-result.ok { color: #3c763d; }
+.test-result.error { color: #a94442; }

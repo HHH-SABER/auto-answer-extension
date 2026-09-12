@@ -2,65 +2,42 @@ import { generateObject, generateText, streamObject } from 'ai';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { APICallError } from '@ai-sdk/provider';
 import { z } from 'zod';
-import type { Settings, ProviderId } from './types';
+import type { Settings } from './types';
 import { cleanText } from './text';
 import { buildPrompt, buildVisionPrompt, buildBatchPrompt } from './prompt';
 import { parseModelOutput } from './answer-parse';
+import {
+  resolveParsingChain,
+  resolveVisionChain,
+  sourceLabel,
+  strongModelFor,
+  type ChainConfig,
+} from './chains';
+
+// 预设与链路解析已拆分至 presets.ts / chains.ts（无 SDK 依赖，供 content/options 轻量引用）
+export { PROVIDER_PRESETS, providerSupportsVision } from './presets';
+export {
+  resolveParsingChain,
+  resolveVisionChain,
+  isVisionConfigured,
+  getVisionStatus,
+  strongModelFor,
+  hasStrongModel,
+  parsingLabel,
+  sourceLabel,
+  type ChainConfig,
+} from './chains';
 
 /**
  * B1：LLM 供应商统一（Vercel AI SDK）。
- * - 所有供应商走 OpenAI 兼容协议（DashScope 用 compatible-mode），新增供应商 = 预设配置
+ * - 所有供应商走 OpenAI 兼容协议，新增供应商 = 预设配置
  * - 结构化输出优先（generateObject + Zod），失败回退 generateText + 既有解析链
  * - SDK 内置指数退避重试（maxRetries）
- * - 视觉链路：消息中携带 image part（dataURL）
+ * - 视觉链路解耦：消息携带 image part（dataURL），模型/密钥/端点来自 resolveVisionChain
  */
 
-export interface ProviderPreset {
-  label: string;
-  baseUrl: string;
-  /** D2 一级模型（便宜档，日常请求默认） */
-  model: string;
-  /** D2 二级模型（强模型，低置信升级时使用；空串 = 无升级，维持一级） */
-  strongModel: string;
-  visionModel: string;
-  /** 需要授权的域名模式；null = custom（按用户 baseUrl 运行时推导） */
-  originPattern: string | null;
-}
-
-export const PROVIDER_PRESETS: Record<ProviderId, ProviderPreset> = {
-  qwen: {
-    label: '通义千问',
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen-plus',
-    strongModel: 'qwen-max',
-    visionModel: 'qwen-vl-plus',
-    originPattern: 'https://dashscope.aliyuncs.com/*',
-  },
-  deepseek: {
-    label: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/v1',
-    model: 'deepseek-chat',
-    strongModel: 'deepseek-reasoner',
-    visionModel: 'deepseek-chat',
-    originPattern: 'https://api.deepseek.com/*',
-  },
-  moonshot: {
-    label: 'Moonshot Kimi',
-    baseUrl: 'https://api.moonshot.cn/v1',
-    model: 'moonshot-v1-8k',
-    strongModel: 'moonshot-v1-32k',
-    visionModel: 'moonshot-v1-8k-vision-preview',
-    originPattern: 'https://api.moonshot.cn/*',
-  },
-  custom: {
-    label: '自定义（OpenAI 兼容）',
-    baseUrl: '',
-    model: '',
-    strongModel: '',
-    visionModel: '',
-    originPattern: null,
-  },
-};
+/** 本地端点无需密钥；占位符通过 SDK 的密钥非空校验（服务端忽略 Authorization） */
+const LOCAL_API_KEY_PLACEHOLDER = 'EMPTY';
 
 /** 输出 schema：generateObject 结构化约束，消灭解析失败类 bug */
 export const answerSchema = z.object({
@@ -75,29 +52,31 @@ export const batchAnswerSchema = z.object({
     .describe('与输入题目顺序一一对应的答案数组，数量必须与题目数相同'),
 });
 
-/**
- * 模型名解析（分级感知）。
- * - tier 1（默认）：用户 modelName 覆盖 > 预设 model
- * - tier 2（升级）：预设 strongModel > 一级模型名（无 strongModel 的供应商不升级，由调用方判断）
- */
-export function resolveModelId(settings: Settings, vision: boolean, tier: 1 | 2 = 1): string {
-  const preset = PROVIDER_PRESETS[settings.providerId];
-  const tier1 = vision
-    ? settings.visionModel || preset.visionModel
-    : settings.modelName || preset.model;
-  if (tier === 1) return tier1;
-  return preset.strongModel || tier1;
+/** 校验链路配置：不完整/缺密钥给出可操作的错误信息 */
+function requireChain(chain: ChainConfig | null, vision: boolean): ChainConfig {
+  if (!chain) {
+    throw new Error(vision ? '视觉模型未配置或配置不完整，请在设置中检查' : '解析模型未配置或配置不完整，请在设置中检查');
+  }
+  if (!chain.apiKey && !chain.local) {
+    throw new Error(vision ? '视觉API密钥未配置，请在设置中填写' : 'API密钥未配置，请在设置中填写');
+  }
+  return chain;
 }
 
 function createOpenAICompatibleModel(settings: Settings, vision: boolean, tier: 1 | 2 = 1) {
-  const preset = PROVIDER_PRESETS[settings.providerId];
-  const baseURL = settings.providerId === 'custom' ? settings.baseUrl : preset.baseUrl;
+  let chain = vision ? resolveVisionChain(settings) : resolveParsingChain(settings);
+  chain = requireChain(chain, vision);
+  // D2 二级强模型：仅解析链路（本地/自定义不分级；视觉链路不分级——无视觉强模型预设）
+  if (!vision && tier === 2) {
+    const strong = strongModelFor(settings);
+    if (strong) chain = { ...chain, model: strong };
+  }
   const provider = createOpenAICompatible({
-    name: settings.providerId,
-    baseURL,
-    apiKey: settings.apiKey,
+    name: vision ? `${settings.providerId}-vision` : settings.providerId,
+    baseURL: chain.baseUrl,
+    apiKey: chain.apiKey || LOCAL_API_KEY_PLACEHOLDER,
   });
-  return provider(resolveModelId(settings, vision, tier));
+  return provider(chain.model);
 }
 
 export type ModelFactory = (
@@ -106,20 +85,30 @@ export type ModelFactory = (
   tier?: 1 | 2,
 ) => ReturnType<typeof createOpenAICompatibleModel>;
 
-/** D2：是否存在可用的二级升级模型（tieredModel 开启且强模型名与一级不同） */
-export function hasStrongModel(settings: Settings): boolean {
-  if (!settings.tieredModel) return false;
-  if (settings.providerId === 'custom') return false; // 自定义端点无法预知可用模型
-  const preset = PROVIDER_PRESETS[settings.providerId];
-  if (!preset.strongModel) return false;
-  // 用户显式覆盖视觉模型时，升级视觉链路无意义（模型名固定）
-  return resolveModelId(settings, false, 2) !== resolveModelId(settings, false, 1);
-}
-
 export interface ProviderResult {
   answer: string;
   explanation: string;
   source: string;
+}
+
+/** 视觉链路构造（fetchAnswer* 共用）：不可用时剥图降级为纯文本（如 DeepSeek 无视觉模型） */
+function buildVisionRequest(settings: Settings, imageDataUrl: string | undefined, question: string, options: string[]) {
+  const visionChain = imageDataUrl ? resolveVisionChain(settings) : null;
+  const prompt = visionChain
+    ? buildVisionPrompt(question, options)
+    : buildPrompt(question, options);
+  const messages = [
+    {
+      role: 'user' as const,
+      content: visionChain
+        ? [
+            { type: 'text' as const, text: prompt },
+            { type: 'image' as const, image: imageDataUrl! },
+          ]
+        : prompt,
+    },
+  ];
+  return { visionChain, messages };
 }
 
 /** 生成答案：结构化输出优先，失败回退自由文本解析（单次）。tier=2 时使用强模型（D2 升级链路） */
@@ -135,19 +124,8 @@ export async function fetchAnswerWithRetry(
     throw new Error('自定义端点未配置');
   }
 
-  const useVision = !!imageDataUrl;
-  const prompt = useVision ? buildVisionPrompt(question, options) : buildPrompt(question, options);
-  const messages = [
-    {
-      role: 'user' as const,
-      content: useVision
-        ? [
-            { type: 'text' as const, text: prompt },
-            { type: 'image' as const, image: imageDataUrl! },
-          ]
-        : prompt,
-    },
-  ];
+  const { visionChain, messages } = buildVisionRequest(settings, imageDataUrl, question, options);
+  const useVision = !!visionChain;
 
   const model = modelFactory(settings, useVision, tier);
   const maxRetries = Math.max(0, Math.min(settings.maxRetries ?? 3, 5));
@@ -162,12 +140,13 @@ export async function fetchAnswerWithRetry(
       maxRetries,
       abortSignal,
     });
-    return finish(settings, useVision, object.answer, object.explanation, tier);
+    return finish(settings, visionChain, tier, object.answer, object.explanation);
   } catch (objectErr) {
-    // 认证/参数类错误（4xx，除 429）回退也不会成功，直接向上抛
+    // 401/403/404 等认证/资源类错误回退也不会成功，直接向上抛；
+    // 400/422 多为"参数不支持"（部分视觉端点不支持 response_format 结构化输出）→ 回退自由文本仍可用
     if (APICallError.isInstance(objectErr)) {
       const status = objectErr.statusCode ?? 0;
-      if (status >= 400 && status < 500 && status !== 429) throw objectErr;
+      if (status >= 400 && status < 500 && status !== 429 && status !== 400 && status !== 422) throw objectErr;
     }
     const msg = objectErr instanceof Error ? objectErr.message : String(objectErr);
     console.warn(`[providers] generateObject 失败，回退自由文本解析: ${msg}`);
@@ -176,24 +155,20 @@ export async function fetchAnswerWithRetry(
   // 2) 回退：自由文本 + 既有解析链（单次，避免叠加延迟）
   const { text } = await generateText({ model, messages, maxRetries: 0, abortSignal });
   const parsed = parseModelOutput(text);
-  return finish(settings, useVision, parsed.answer, parsed.explanation, tier);
+  return finish(settings, visionChain, tier, parsed.answer, parsed.explanation);
 }
 
 function finish(
   settings: Settings,
-  useVision: boolean,
+  visionChain: ChainConfig | null,
+  tier: 1 | 2,
   answer: string,
   explanation: string,
-  tier: 1 | 2 = 1,
 ): ProviderResult {
-  const base =
-    settings.providerId === 'custom' ? '第三方API' : PROVIDER_PRESETS[settings.providerId].label;
-  const visionSuffix = useVision ? '（视觉）' : '';
-  const tierSuffix = tier === 2 ? '·强模型' : '';
   return {
     answer: cleanText(answer),
     explanation: cleanText(explanation),
-    source: `${base}${tierSuffix}${visionSuffix}`,
+    source: sourceLabel(settings, visionChain, tier),
   };
 }
 
@@ -216,21 +191,8 @@ export async function fetchAnswerWithStream(
     throw new Error('自定义端点未配置');
   }
 
-  const useVision = !!imageDataUrl;
-  const prompt = useVision ? buildVisionPrompt(question, options) : buildPrompt(question, options);
-  const messages = [
-    {
-      role: 'user' as const,
-      content: useVision
-        ? [
-            { type: 'text' as const, text: prompt },
-            { type: 'image' as const, image: imageDataUrl! },
-          ]
-        : prompt,
-    },
-  ];
-
-  const model = modelFactory(settings, useVision);
+  const { visionChain, messages } = buildVisionRequest(settings, imageDataUrl, question, options);
+  const model = modelFactory(settings, !!visionChain);
   const abortSignal = AbortSignal.timeout(90_000);
 
   try {
@@ -254,12 +216,12 @@ export async function fetchAnswerWithStream(
       }
     })();
     const obj = await object;
-    return finish(settings, useVision, obj.answer, obj.explanation);
+    return finish(settings, visionChain, 1, obj.answer, obj.explanation);
   } catch (err) {
-    // 认证/参数类错误（4xx，除 429）回退也不会成功，直接向上抛
     if (APICallError.isInstance(err)) {
       const status = err.statusCode ?? 0;
-      if (status >= 400 && status < 500 && status !== 429) throw err;
+      // 400/422（参数不支持，如流式+schema 不兼容）回退非流式仍可成功；认证/资源类错误直接抛
+      if (status >= 400 && status < 500 && status !== 429 && status !== 400 && status !== 422) throw err;
     }
     console.warn(`[providers] 流式生成失败，回退非流式管线: ${err instanceof Error ? err.message : err}`);
     return fetchAnswerWithRetry(settings, question, options, imageDataUrl, modelFactory);
@@ -293,6 +255,8 @@ export async function fetchAnswerBatch(
   if (settings.providerId === 'custom' && !settings.baseUrl.trim()) {
     throw new Error('自定义端点未配置');
   }
+  // 提前校验解析链路（本地解析配置不完整时给出明确错误，而非空模型名请求）
+  requireChain(resolveParsingChain(settings), false);
 
   const prompt = buildBatchPrompt(items);
   const model = modelFactory(settings, false, 1);

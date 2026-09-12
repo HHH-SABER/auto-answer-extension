@@ -7,7 +7,7 @@ import {
   fetchAnswerWithRetry,
   fetchAnswerBatch,
   hasStrongModel,
-  PROVIDER_PRESETS,
+  parsingLabel,
   type BatchItem,
   type BatchResult,
 } from '../core/providers';
@@ -103,8 +103,10 @@ async function resolveAnswer(
   }
 
   // 3. LLM API（imageDataUrl 存在时走视觉链路；D2 分级：低置信升级强模型）
-  if (!settings.useThirdPartyAPI) throw new Error('未启用第三方API解析，请在设置中开启');
-  if (!settings.apiKey) throw new Error('API密钥未配置，请在设置中填写');
+  // 密钥校验下沉到 providers（解析/视觉/本地链路各自校验）；本地模型不受云端 API 开关限制
+  const apiAllowed =
+    settings.useThirdPartyAPI || settings.localParseEnabled || settings.localVisionEnabled;
+  if (!apiAllowed) throw new Error('未启用API解析，请在设置中开启');
 
   const result = await resolveWithTiering(
     settings,
@@ -199,8 +201,9 @@ async function handleGetAnswerBatch(
     }
 
     if (missIdx.length > 0) {
-      if (!settings.useThirdPartyAPI) throw new Error('未启用第三方API解析，请在设置中开启');
-      if (!settings.apiKey) throw new Error('API密钥未配置，请在设置中填写');
+      const apiAllowed =
+        settings.useThirdPartyAPI || settings.localParseEnabled || settings.localVisionEnabled;
+      if (!apiAllowed) throw new Error('未启用API解析，请在设置中开启');
     }
 
     // 2. 多题未命中 → 合并为单次批量请求
@@ -214,7 +217,7 @@ async function handleGetAnswerBatch(
       }
 
       if (batchResults) {
-        const base = settings.providerId === 'custom' ? '第三方API' : PROVIDER_PRESETS[settings.providerId].label;
+        const base = parsingLabel(settings);
         for (let k = 0; k < missIdx.length; k++) {
           const i = missIdx[k]!;
           const slot = batchResults[k] ?? null;
