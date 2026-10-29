@@ -124,6 +124,15 @@ export async function mountVideoControl(): Promise<VideoControlHandle | null> {
   flags[MOUNT_FLAG] = true;
 
   const platform = resolveVideoPlatform(location.hostname);
+
+  // 内容脚本按 allFrames 注入：无可用播放器媒体的页面（纯文本页 / 广告 iframe /
+  // 考试页监考摄像头流）不挂载任何视频控制，避免控制条误出现在答题页面。
+  const primaryMedia = await waitForMedia(platform);
+  if (!primaryMedia) {
+    flags[MOUNT_FLAG] = false;
+    return null;
+  }
+
   const siteRate = await loadSiteRate(location.hostname);
   const initialRate = siteRate ?? clampRate(settings.videoDefaultRate);
 
@@ -161,10 +170,8 @@ export async function mountVideoControl(): Promise<VideoControlHandle | null> {
     media.requestPictureInPicture().catch(() => undefined);
   };
 
-  // 内容脚本按 allFrames 注入：无媒体的文档（纯文本页 / 广告 iframe）不挂控制条
-  const primaryMedia = await waitForMedia(platform);
-
-  if (settings.videoShowOverlay && primaryMedia) {
+  // 有可用播放器媒体才继续挂载控制条（primaryMedia 已在入口处校验）
+  if (settings.videoShowOverlay) {
     const position = await loadOverlayPosition();
     overlay = createVideoOverlay(
       {

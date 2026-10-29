@@ -81,6 +81,14 @@ export function stripQuestionNoise(text: string): string {
   );
   // 题号序列可能把「2.单选题」里的 2 也吃掉，留下孤立标点，统一清掉行首标点
   out = out.replace(/^[\s.、:：·]+/, '');
+  // 考试页头部元信息（整页容器被误命中时的兜底清理）
+  out = out.replace(/姓名\s*[：:]\s*\S+\s*学号\s*[：:]\s*\S+/g, ' ');
+  out = out.replace(/题量\s*[：:]\s*\d+\s*满分\s*[：:]\s*[\d.]+/g, ' ');
+  out = out.replace(/考试时间\s*[：:][^\n]{0,80}/g, ' ');
+  // 倒计时（如 44' 43''）
+  out = out.replace(/\d{1,3}\s*['′]\s*\d{1,2}\s*['′]{1,2}/g, ' ');
+  // 考试页操作栏与答题卡状态文字（仅取题干中几乎不会出现的确定性词）
+  out = out.replace(/(?:下一题|上一题|当前题目|已作答|未标记|已标记|标记画纸|收藏夹)/g, ' ');
 
   return out.replace(/\s+/g, ' ').trim();
 }

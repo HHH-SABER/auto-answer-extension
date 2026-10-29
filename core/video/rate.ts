@@ -46,13 +46,28 @@ export function collectMedia(root: ParentNode = document, depth = 0): HTMLMediaE
   return [...out];
 }
 
+/**
+ * 是否为「可控制的播放器媒体」。
+ * 排除以下媒体，避免在考试/文档页误挂视频控制条：
+ * - srcObject（摄像头/WebRTC 监考预览流，没有可调速的播放进度）
+ * - duration === Infinity（直播流，倍速控制无意义且常为监控/直播组件）
+ * - 没有任何播放源（src / currentSrc / <source>）
+ */
+export function isPlayableMedia(el: HTMLMediaElement): boolean {
+  if (el.srcObject) return false;
+  if (el.duration === Infinity) return false;
+  return !!(el.currentSrc || el.getAttribute('src') || el.querySelector('source[src]'));
+}
+
 /** 在播放器根节点范围内找主视频（多个时取时长最长/可见的那个） */
 export function pickPrimaryMedia(platform: VideoPlatformDef, root: ParentNode = document): HTMLMediaElement | null {
   const scopes: ParentNode[] = [];
   for (const selector of platform.playerRoot ?? []) {
     root.querySelectorAll(selector).forEach((el) => scopes.push(el as ParentNode));
   }
-  const candidates = scopes.length > 0 ? scopes.flatMap((scope) => collectMedia(scope)) : collectMedia(root);
+  const candidates = (scopes.length > 0 ? scopes.flatMap((scope) => collectMedia(scope)) : collectMedia(root)).filter(
+    isPlayableMedia,
+  );
   if (candidates.length === 0) return null;
 
   const scored = candidates.map((el) => {

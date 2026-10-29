@@ -507,6 +507,33 @@ export function assignOptionsToQuestions(
   return result;
 }
 
+/**
+ * 整页/题组外层容器识别：这类元素不应被当作单题题干（否则会把考试头部信息、
+ * 答题卡导航、操作按钮全部带进题干，污染模型输入与题库匹配）。
+ *
+ * 判定信号：
+ * - 内部含 ≥2 个单题容器（.questionLi / .TiMu / .queBox / [data-questionid] 等）
+ * - 同时命中 ≥2 类页面 chrome（答题卡 / 上一题下一题 / 题量满分考试时间 / 姓名学号）
+ * - 子树元素数量异常（正常单题容器远低于该规模）
+ */
+export function isPageLevelContainer(element: Element): boolean {
+  const nestedQuestions = element.querySelectorAll(
+    '.questionLi, .TiMu, .queBox, .singleQuesId, [data-questionid], .question-item, .questionDetail',
+  ).length;
+  if (nestedQuestions >= 2) return true;
+
+  const text = (element as HTMLElement).innerText || element.textContent || '';
+  const chromeMarkers = [
+    /答题卡/,
+    /(?:上一题|下一题)/,
+    /(?:题量|满分|考试时间)\s*[：:]/,
+    /姓名\s*[：:][\s\S]{0,20}?学号\s*[：:]/,
+  ];
+  if (chromeMarkers.filter((marker) => marker.test(text)).length >= 2) return true;
+
+  return element.querySelectorAll('*').length > 200;
+}
+
 export function isValidQuestionElement(element: Element): boolean {
   const text = (element as HTMLElement).innerText?.trim() ?? '';
   if (!text) return false;
@@ -514,6 +541,7 @@ export function isValidQuestionElement(element: Element): boolean {
 
   if (text.length < 5 || text.length > 1000) return false;
   if (rect.width < 100 || rect.height < 20) return false;
+  if (isPageLevelContainer(element)) return false;
 
   const computed = window.getComputedStyle(element);
   if (computed.visibility === 'hidden' || computed.display === 'none') return false;

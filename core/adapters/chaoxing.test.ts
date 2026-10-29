@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { chaoxingAdapter } from './chaoxing';
 import { resolveAdapterByHostname } from './index';
 import { PLATFORMS } from '../platforms';
+import { isPageLevelContainer } from '../detect';
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -25,8 +26,8 @@ describe('chaoxingAdapter（元数据契约）', () => {
     expect(chaoxingAdapter.verified).toBe(false);
   });
 
-  it('无文本提取覆盖（回落通用 enhancedTextExtraction）', () => {
-    expect(chaoxingAdapter.extractQuestionText).toBeUndefined();
+  it('提供题干提取覆盖（容器命中时剔除选项文本），不覆盖选项提取', () => {
+    expect(typeof chaoxingAdapter.extractQuestionText).toBe('function');
     expect(chaoxingAdapter.extractOptionText).toBeUndefined();
   });
 });
@@ -46,18 +47,21 @@ describe('chaoxingAdapter（hostname 解析）', () => {
 });
 
 describe('chaoxingAdapter（选择器内容契约）', () => {
-  it('题干选择器：题干专属优先，.TiMu 容器兜底在末位', () => {
+  it('题干选择器：题干专属优先，.questionLi 单题容器在 .TiMu 兜底之前', () => {
     const q = chaoxingAdapter.questionSelectors;
     expect(q[0]).toBe('.TiMu .Zy_TItle');
     expect(q).toContain('.TiMu .Zy_TItle .clearfix');
     expect(q).toContain('.questionLi .subject');
+    expect(q).toContain('.questionLi');
+    expect(q.indexOf('.questionLi')).toBeLessThan(q.indexOf('.TiMu'));
     expect(q[q.length - 1]).toBe('.TiMu');
   });
 
-  it('选项选择器：覆盖 Zy_ulTop 与 answerList，无 yt- 等跨平台前缀污染', () => {
+  it('选项选择器：覆盖 Zy_ulTop、answerList 与新版 mark_letter，无跨平台前缀污染', () => {
     const o = chaoxingAdapter.optionSelectors;
     expect(o[0]).toBe('.Zy_ulTop li');
     expect(o).toContain('.TiMu ul.answerList li');
+    expect(o).toContain('ul.mark_letter li');
     expect(o.some((s) => s.includes('yt-'))).toBe(false);
   });
 
@@ -120,9 +124,57 @@ describe('chaoxingAdapter（jsdom 模拟超星 DOM 命中验证）', () => {
     // .TiMu .Zy_TItle / .Zy_ulTop li 均不命中
     expect(document.querySelector('.TiMu .Zy_TItle')).toBeNull();
     expect(document.querySelectorAll('.Zy_ulTop li')).toHaveLength(0);
-    // .Zy_ulTop_fake 因类名前缀相同可能被 '.Zy_ulTop li' 之外的宽匹配误伤，
-    // 但超星选择器均为精确类名组合，不使用 [class*=] 通配
-    expect(chaoxingAdapter.questionSelectors.every((s) => !s.includes('[class*='))).toBe(true);
-    expect(chaoxingAdapter.optionSelectors.every((s) => !s.includes('[class*='))).toBe(true);
+    // 通配选择器仅用于超星专属容器（questionLi/TiMu），不引入跨平台前缀；选项全为精确类名
+    const wildcardQuestions = chaoxingAdapter.questionSelectors.filter((s) => s.includes('[class*='));
+    expect(wildcardQuestions.length).toBeGreaterThan(0);
+    expect(wildcardQuestions.every((s) => /questionLi|TiMu/.test(s))).toBe(true);
+    expect(chaoxingAdapter.optionSelectors.some((s) => s.includes('[class*='))).toBe(false);
+  });
+});
+
+describe('chaoxingAdapter（新版考试页：题干提取与整页容器识别）', () => {
+  const examDom = `
+    <div class="exam-ans">
+      <div class="exam-header">姓名：贺文 学号：2001800116 题量：20 满分：100.0 考试时间：2026-10-29 14:28 至 2026-10-29 23:59</div>
+      <div class="question-list">
+        <div class="questionLi">
+          <div class="mark_item">1. (单选题, 5.0 分) 某一般纳税企业销售一批货物，以下信息不是必须体现在发票上的是（ ）。</div>
+          <ul class="mark_letter">
+            <li>A. 购买方的纳税人识别号</li>
+            <li>B. 销售方的开户行及账号</li>
+            <li>C. 货物或应税劳务的名称</li>
+            <li>D. 销售方的法定代表人姓名</li>
+          </ul>
+        </div>
+        <div class="questionLi">
+          <div class="mark_item">2. (单选题, 5.0 分) 第二道测试题（ ）。</div>
+          <ul class="mark_letter"><li>A. 甲</li><li>B. 乙</li></ul>
+        </div>
+      </div>
+      <div class="answer-card">答题卡 下一题 当前题目 已作答</div>
+    </div>`;
+
+  it('整页外层容器被识别并拒绝，单题容器不被误判', () => {
+    document.body.innerHTML = examDom;
+    const page = document.querySelector('.exam-ans')!;
+    const single = document.querySelectorAll('.questionLi')[0]!;
+    expect(isPageLevelContainer(page)).toBe(true);
+    expect(isPageLevelContainer(single)).toBe(false);
+  });
+
+  it('单题容器题干提取：保留问题，剔除 4 个选项文本', () => {
+    document.body.innerHTML = examDom;
+    const single = document.querySelectorAll('.questionLi')[0]!;
+    const stem = chaoxingAdapter.extractQuestionText!(single);
+    expect(stem).toContain('不是必须体现在发票上');
+    expect(stem).not.toContain('购买方的纳税人识别号');
+    expect(stem).not.toContain('销售方的法定代表人姓名');
+  });
+
+  it('选项选择器在该结构下命中 4 个选项', () => {
+    document.body.innerHTML = examDom;
+    const single = document.querySelectorAll('.questionLi')[0]!;
+    const matched = single.querySelectorAll(chaoxingAdapter.optionSelectors.join(','));
+    expect(matched).toHaveLength(4);
   });
 });

@@ -5,6 +5,22 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.20.3] - 2026-10-29
+
+### 修复：考试页误挂视频控制条 + 题干污染
+
+#### 视频控制误出现在考试页（监考摄像头流）
+- **`core/video/rate.ts`**：新增 `isPlayableMedia`，排除 `srcObject`（摄像头/WebRTC 监考流）、`duration === Infinity`（直播流）与无播放源（无 src/currentSrc/`<source>`）的媒体；`pickPrimaryMedia` 统一过滤后再选主媒体。
+- **`core/video/index.ts`**：先确认存在可用播放器媒体才创建倍速控制器并挂载控制条；无媒体页面（考试/文档/广告 iframe）直接跳过并复位挂载标记——同时避免对监考视频设置 `playbackRate`。
+
+#### 题干污染（整页容器被当作题干）
+- **`core/detect.ts`**：新增 `isPageLevelContainer`——内部含 ≥2 个单题容器、同时命中 ≥2 类页面 chrome（答题卡 / 上一题下一题 / 题量满分考试时间 / 姓名学号）或子树元素 >200 的容器不再作为题干，继续向内查找。
+- **超星适配器补新版考试结构**：题干容器 `.questionLi`（单题）、`div[class*="questionLi"]`、`.queBox`、`.singleQuesId`、`[data-questionid]`；选项补 `ul.mark_letter li`、`.questionLi .option/.answerOption`、`.queBox`。
+- **超星适配器新增 `extractQuestionText`**：命中单题容器时剔除选项文本，只保留题干。
+- **`core/text.ts`**：`stripQuestionNoise` 增加考试页头部清理（姓名/学号、题量/满分、考试时间、倒计时、答题卡状态与操作按钮文字）。
+- **测试**：chaoxing 新增 3 用例（整页容器拒绝 / 题干剔除选项 / 选项命中），rate 新增 4 用例（srcObject / 直播流 / 无播放源 / `<source>`）；全量 401→408。
+- 全量 408 通过 / 6 跳过；tsc / eslint / 双目标构建 0 错误。
+
 ## [1.20.2] - 2026-10-29
 
 ### CI 修复：ESLint 全绿 + 依赖补齐（v1.20.1 CI 失败的收尾）

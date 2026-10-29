@@ -5,6 +5,7 @@ import { GENERIC_VIDEO_PLATFORM, resolveVideoPlatform } from './platforms';
 
 function addVideo(duration = 100): HTMLVideoElement {
   const video = document.createElement('video');
+  video.setAttribute('src', 'https://example.com/video.mp4');
   Object.defineProperty(video, 'duration', { value: duration, configurable: true });
   document.body.appendChild(video);
   return video;
@@ -45,6 +46,36 @@ describe('媒体收集', () => {
     Object.defineProperty(a, 'paused', { value: true, configurable: true });
     Object.defineProperty(b, 'paused', { value: false, configurable: true });
     expect(pickPrimaryMedia(GENERIC_VIDEO_PLATFORM)).toBe(b);
+  });
+});
+
+describe('可播放媒体过滤（避免考试页监考流误挂控制条）', () => {
+  it('srcObject 摄像头/WebRTC 流被排除', () => {
+    const video = addVideo(10);
+    Object.defineProperty(video, 'srcObject', { value: {}, configurable: true });
+    expect(pickPrimaryMedia(GENERIC_VIDEO_PLATFORM)).toBeNull();
+  });
+
+  it('直播流（duration=Infinity）被排除', () => {
+    addVideo(Infinity);
+    expect(pickPrimaryMedia(GENERIC_VIDEO_PLATFORM)).toBeNull();
+  });
+
+  it('无播放源（无 src/currentSrc/source）被排除', () => {
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'duration', { value: 10, configurable: true });
+    document.body.appendChild(video);
+    expect(pickPrimaryMedia(GENERIC_VIDEO_PLATFORM)).toBeNull();
+  });
+
+  it('<source> 子节点提供播放源时正常选中', () => {
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'duration', { value: 10, configurable: true });
+    const source = document.createElement('source');
+    source.setAttribute('src', 'https://example.com/video.mp4');
+    video.appendChild(source);
+    document.body.appendChild(video);
+    expect(pickPrimaryMedia(GENERIC_VIDEO_PLATFORM)).toBe(video);
   });
 });
 
