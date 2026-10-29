@@ -14,11 +14,37 @@ import type { ExtensionMessage, RpcResponseMap } from './types';
 /** 无响应时的重试间隔（仅冷启动兜底，正常路径零开销） */
 const RPC_RETRY_DELAY_MS = 150;
 
+/** 后台尚未就绪/连接未建立的错误（国产 Chromium 内核冷启动时常见） */
+function isNoReceiverError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return /Could not establish connection|Receiving end does not exist|message port closed/i.test(message);
+}
+
 export async function send<K extends keyof RpcResponseMap>(
   message: Extract<ExtensionMessage, { type: K }>,
 ): Promise<RpcResponseMap[K]> {
-  let response: unknown = await browser.runtime.sendMessage(message);
   const messageType = (message as { type: string }).type;
+  let response: unknown;
+
+  try {
+    response = await browser.runtime.sendMessage(message);
+  } catch (err) {
+    // 「接收方不存在」通常是 MV3 Service Worker 尚未启动完成：
+    // 等待后重试一次，仍失败才抛出可读错误（夸克等国产浏览器冷启动更慢）
+    if (!isNoReceiverError(err)) throw err;
+    console.warn('[messaging] 后台连接未就绪，重试一次:', messageType);
+    await new Promise((resolve) => setTimeout(resolve, RPC_RETRY_DELAY_MS));
+    try {
+      response = await browser.runtime.sendMessage(message);
+    } catch (retryErr) {
+      throw new Error(
+        `无法连接后台服务（${messageType}）。请在扩展管理页重新加载扩展并刷新当前页面后重试（${
+          retryErr instanceof Error ? retryErr.message : String(retryErr)
+        }）`,
+        { cause: retryErr },
+      );
+    }
+  }
 
   if (response === undefined) {
     console.warn('[messaging] 后台无响应，重试一次:', messageType);

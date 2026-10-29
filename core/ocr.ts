@@ -10,13 +10,13 @@
  * Tesseract worker 与语言数据默认从 CDN 拉取（jsdelivr / tessdata.projectnaptha.com），
  * offscreen 文档的 CSP 已放行这两个域（见 wxt.config.ts）。
  */
+import html2canvas from 'html2canvas';
 import { browser } from 'wxt/browser';
 import { toGrayscale, adaptiveThreshold, medianFilter3 } from './threshold';
 
 declare global {
   interface Window {
     Tesseract?: any;
-    html2canvas?: (element: Element, options?: Record<string, unknown>) => Promise<HTMLCanvasElement>;
   }
 }
 
@@ -33,12 +33,10 @@ function loadScript(src: string): Promise<void> {
 async function loadTesseract(): Promise<any> {
   if (window.Tesseract) return window.Tesseract;
   await loadScript(browser.runtime.getURL('/libs/tesseract.min.js'));
+  if (!window.Tesseract) {
+    throw new Error('页内 OCR 引擎不可用（仅支持 offscreen OCR 的浏览器请忽略此路径）');
+  }
   return window.Tesseract;
-}
-
-async function loadHtml2Canvas(): Promise<void> {
-  if (window.html2canvas) return;
-  await loadScript(browser.runtime.getURL('/libs/html2canvas.min.js'));
 }
 
 /**
@@ -48,8 +46,10 @@ async function loadHtml2Canvas(): Promise<void> {
  */
 export async function captureElementImage(element: Element, scale = 2): Promise<string | null> {
   try {
-    await loadHtml2Canvas();
-    const canvas = await window.html2canvas!(element, {
+    // html2canvas 随内容脚本打包（isolated world），不再动态插入页面脚本：
+    // 那个方案在 isolated world 中读不到 window.html2canvas（夸克等浏览器直接报
+    // "window.html2canvas is not a function"），且会被页面 CSP 拦截。
+    const canvas = await html2canvas(element as HTMLElement, {
       scale,
       backgroundColor: '#ffffff',
       logging: false,
@@ -80,8 +80,6 @@ export async function captureElementImage(element: Element, scale = 2): Promise<
  */
 async function captureOCRCanvas(element: Element): Promise<HTMLCanvasElement | null> {
   try {
-    await loadHtml2Canvas();
-
     // 尝试捕获更大的容器以处理碎片化文本
     let targetElement = element;
     if (element.classList.contains('question-container')) {
@@ -92,7 +90,7 @@ async function captureOCRCanvas(element: Element): Promise<HTMLCanvasElement | n
       if (parentContainer) targetElement = parentContainer;
     }
 
-    return await window.html2canvas!(targetElement, {
+    return await html2canvas(targetElement as HTMLElement, {
       scale: 3,
       backgroundColor: '#ffffff',
       logging: false,

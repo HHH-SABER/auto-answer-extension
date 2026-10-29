@@ -5,6 +5,18 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.20.4] - 2026-10-29
+
+### 夸克等国产 Chromium 内核兼容性修复
+
+- **CSP 内联样式**：manifest CSP 显式添加 `style-src 'self' 'unsafe-inline'`（MV3/MV2）。此前未声明 style-src，夸克严格套用 `default-src 'self'`，拦截面板/toast/选项高亮的内联样式并刷屏报错；该声明只放宽样式，不影响 script-src 安全边界。
+- **截图链路（根因修复）**：`html2canvas` 改为随内容脚本打包导入（npm 依赖），不再动态向页面插入 `<script>`。旧方案在 isolated world 中永远读不到页面世界定义的 `window.html2canvas`，夸克报 `window.html2canvas is not a function`，截图/视觉识别/OCR 全链路失效；同时移除动态脚本注入受页面 CSP 拦截的风险。删除冗余的 `public/libs/html2canvas.min.js`。
+- **设置页打不开**：通过 WXT `build:manifestGenerated` 钩子强制 `options_ui.open_in_tab = true`（WXT 自动生成的 `false` 覆盖 manifest 配置）——夸克等国产浏览器不支持嵌入式 options 弹窗，点击设置无反应。
+- **消息冷启动**：`core/messaging.ts` 的 `send()` 对 `Could not establish connection / Receiving end does not exist / message port closed` 也重试一次（此前仅处理 undefined 响应），仍失败时抛出带原因与操作指引的可读错误。
+- **噪音清理**：`font-decode` 对仅含 `local(...)` 的系统字体静默跳过，不再输出"字体文件读取失败"错误。
+- **测试**：build.test 新增 CSP `style-src` 与 `options_ui.open_in_tab` 断言；全量 408→409。
+- 全量 409 通过 / 6 跳过；tsc / eslint / 双目标构建 0 错误。
+
 ## [1.20.3] - 2026-10-29
 
 ### 修复：考试页误挂视频控制条 + 题干污染

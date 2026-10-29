@@ -121,6 +121,12 @@ export async function loadMappingForFamily(family: string, faces?: FontFaceInfo[
     return null;
   }
 
+  // 仅声明 local(...)（系统字体）时无法读取字体文件，属正常情况：静默跳过
+  if (!extractFontUrl(face.src)) {
+    console.info(`[font-decode] 字体 ${family} 仅声明本地字体，跳过解析`);
+    return null;
+  }
+
   const buffer = await loadFontBuffer(face.src);
   if (!buffer) {
     console.warn('[font-decode] 字体文件读取失败:', face.src.slice(0, 80));

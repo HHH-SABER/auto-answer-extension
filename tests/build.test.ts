@@ -60,6 +60,9 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     // 本地 Agent WebSocket（offscreen 长连接）
     expect(csp).toContain('ws://localhost:*');
     expect(csp).toContain('ws://127.0.0.1:*');
+    // 国产 Chromium 内核（夸克等）严格套用 default-src：必须显式放行内联样式，
+    // 否则面板/toast/选项高亮的内联样式被拦截（不影响 script-src 安全边界）
+    expect(csp).toContain("style-src 'self' 'unsafe-inline'");
   });
 
   it('可选主机权限仅包含已知供应商与本地端点（B1 供应商预设）', () => {
@@ -77,6 +80,11 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(commands['toggle-enabled']?.suggested_key?.default).toBe('Alt+S');
     expect(commands['trigger-recognition']?.description).toBeTruthy();
     expect(commands['toggle-enabled']?.description).toBeTruthy();
+  });
+
+  it('options 页以独立标签打开（夸克等国产 Chromium 内核不支持嵌入式 options）', () => {
+    expect(manifest.options_ui?.page).toBe('options.html');
+    expect(manifest.options_ui?.open_in_tab).toBe(true);
   });
 
   it('内容脚本 JS/CSS 产物存在（F5 运行时注册引用）', () => {
