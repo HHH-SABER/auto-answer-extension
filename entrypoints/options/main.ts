@@ -67,6 +67,12 @@ const elements = {
   statusEl: document.getElementById('status') as HTMLElement,
 };
 
+/** 端点归一化：缺协议头时自动补 http://（如 127.0.0.1:11434 → http://127.0.0.1:11434）；显式 scheme（含 ws://）不动 */
+function withHttpScheme(input: string): string {
+  if (!input || /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(input)) return input;
+  return `http://${input}`;
+}
+
 /** 从表单收集当前设置（不落盘；用于状态指示与授权） */
 function formSettings(): Settings {
   return {
@@ -74,7 +80,7 @@ function formSettings(): Settings {
     providerId: PROVIDER_IDS.includes(elements.providerIdSelect.value as ProviderId)
       ? (elements.providerIdSelect.value as ProviderId)
       : 'qwen',
-    baseUrl: elements.customBaseUrlInput.value.trim(),
+    baseUrl: withHttpScheme(elements.customBaseUrlInput.value.trim()),
     modelName: elements.modelNameInput.value.trim(),
     apiKey: elements.apiKeyInput.value.trim(),
     visionEnabled: elements.visionEnabledCheckbox.checked,
@@ -83,13 +89,13 @@ function formSettings(): Settings {
     visionProviderId: VISION_PROVIDER_IDS.includes(elements.visionProviderIdSelect.value as ProviderId)
       ? (elements.visionProviderIdSelect.value as ProviderId)
       : 'glm',
-    visionCustomBaseUrl: elements.visionCustomBaseUrlInput.value.trim(),
+    visionCustomBaseUrl: withHttpScheme(elements.visionCustomBaseUrlInput.value.trim()),
     visionApiKey: elements.visionApiKeyInput.value.trim(),
     localParseEnabled: elements.localParseEnabledCheckbox.checked,
-    localParseBaseUrl: elements.localParseBaseUrlInput.value.trim(),
+    localParseBaseUrl: withHttpScheme(elements.localParseBaseUrlInput.value.trim()),
     localParseModel: elements.localParseModelInput.value.trim(),
     localVisionEnabled: elements.localVisionEnabledCheckbox.checked,
-    localVisionBaseUrl: elements.localVisionBaseUrlInput.value.trim(),
+    localVisionBaseUrl: withHttpScheme(elements.localVisionBaseUrlInput.value.trim()),
     localVisionModel: elements.localVisionModelInput.value.trim(),
     tieredModel: elements.tieredModelCheckbox.checked,
     enableLocalDB: elements.enableLocalDbCheckbox.checked,
@@ -100,7 +106,7 @@ function formSettings(): Settings {
       ? (elements.agentModeSelect.value as Settings['agentMode'])
       : 'fallback',
     agentTransport: elements.agentTransportSelect.value === 'ws' ? 'ws' : 'http-sse',
-    agentEndpoint: elements.agentEndpointInput.value.trim(),
+    agentEndpoint: withHttpScheme(elements.agentEndpointInput.value.trim()),
     agentToken: elements.agentTokenInput.value.trim(),
     agentTimeoutMs: 60_000,
     agentHealthCheckSec: 60,
@@ -328,6 +334,12 @@ async function save(): Promise<void> {
   // 避免覆盖已有状态（否则每次保存都会强制重新启用扩展）
   const { isEnabled: _isEnabled, maxRetries: _maxRetries, ...persisted } = settings;
   await saveSettings(persisted);
+  // 回写归一化后的端点（如自动补全的 http://），保持输入框与持久化值一致
+  elements.customBaseUrlInput.value = settings.baseUrl;
+  elements.visionCustomBaseUrlInput.value = settings.visionCustomBaseUrl;
+  elements.localParseBaseUrlInput.value = settings.localParseBaseUrl;
+  elements.localVisionBaseUrlInput.value = settings.localVisionBaseUrl;
+  elements.agentEndpointInput.value = settings.agentEndpoint;
   updateVisionStatus();
   updateModelCapabilityStatuses();
   elements.saveBtn.classList.remove('is-dirty');
@@ -364,11 +376,12 @@ async function testLocalEndpoint(
   resultEl: HTMLElement,
   btn: HTMLButtonElement,
 ): Promise<void> {
+  const normalized = withHttpScheme(baseUrl);
   let url: URL;
   try {
-    url = new URL(baseUrl);
+    url = new URL(normalized);
   } catch {
-    resultEl.textContent = '端点格式不正确';
+    resultEl.textContent = '端点格式不正确（示例：http://127.0.0.1:11434/v1）';
     resultEl.className = 'test-result error';
     return;
   }
@@ -391,7 +404,7 @@ async function testLocalEndpoint(
       resultEl.className = 'test-result error';
       return;
     }
-    const res = await fetch(baseUrl.replace(/\/+$/, '') + '/models');
+    const res = await fetch(normalized.replace(/\/+$/, '') + '/models');
     if (!res.ok) {
       resultEl.textContent = `连接失败（HTTP ${res.status}）`;
       resultEl.className = 'test-result error';
