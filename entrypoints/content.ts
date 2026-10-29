@@ -14,12 +14,45 @@ import {
 } from '../core/detect';
 import { cleanText, extractOptionLetter, stripOptionPrefix, normalizeForCompare, normalizeQuestionKey } from '../core/text';
 import { recognizeTextWithOCR, captureElementImage } from '../core/ocr';
-import { getSettings } from '../core/settings';
+import { getSettings, isAnsweringEnabled } from '../core/settings';
 import { isVisionConfigured } from '../core/chains';
 import { t } from '../core/i18n';
 import { overrideAntiCopyStyles, overrideAntiCopyEvents } from '../core/anti-copy';
 import { ToastController, type ToastType } from '../core/toast';
 import { createPanel, type PanelData, type PanelHandle, type PanelActions } from '../core/panel';
+import { mountVideoControl } from '../core/video';
+import { looksLikeQuestion } from '../core/question-guard';
+import { hasEncryptedFont } from '../core/font-cipher';
+import { applyMapping, loadMappingForFamily } from '../core/font-decode';
+
+/**
+ * 取两个元素最近的共同祖先（用于把「题干 + 选项」一起截进图片）。
+ * 任一方为空时返回另一个；找不到（不在同一树）返回 null。
+ */
+function commonAncestor(a: Element, b: Element | undefined): Element | null {
+  if (!b) return a;
+  const ancestors = new Set<Element>();
+  for (let node: Element | null = a; node; node = node.parentElement) ancestors.add(node);
+  for (let node: Element | null = b; node; node = node.parentElement) {
+    if (ancestors.has(node)) return node;
+  }
+  return null;
+}
+
+/**
+ * 取元素所用字体对应的「乱码 → 真实字符」映射。
+ * 命中不了（非加密字体 / 字体解析失败 / woff2）返回 null。
+ */
+async function mappingForElement(el: Element): Promise<Record<string, string> | null> {
+  try {
+    const computed = el.ownerDocument.defaultView?.getComputedStyle(el).fontFamily ?? '';
+    const family = (computed.split(',')[0] ?? '').replace(/["']/g, '').trim();
+    return family ? await loadMappingForFamily(family) : null;
+  } catch (err) {
+    console.warn('[content] 字体映射解析失败:', err);
+    return null;
+  }
+}
 
 export default defineContentScript({
   matches: [
@@ -31,6 +64,9 @@ export default defineContentScript({
     '*://*.zhihuishu.com/*',
     '*://*.icourse163.org/*',
     '*://*.chaoxing.com/*',
+    '*://*.imooc.com/*',
+    '*://*.study.163.com/*',
+    '*://*.bilibili.com/*',
   ],
   // F5：运行时注册（chrome.scripting），按平台开关动态启停注入
   registration: 'runtime',
@@ -239,7 +275,10 @@ export default defineContentScript({
         // D2：多题检测。≥2 道文本题 → 批量链路（单次 API 请求）；否则落入原单题流程
         const questions = await getCurrentQuestions();
         if (questions.length > 1) {
-          const textQuestions = questions.filter((q) => q.text.length >= 5);
+          // 自动模式要求「像一道题」，避免把视频页/公告页的段落误判成多题
+          const textQuestions = questions.filter(
+            (q) => q.text.length >= 5 && (manual || looksLikeQuestion(q.text, (q.options ?? []).map((o) => o.text))),
+          );
           if (textQuestions.length > 1) {
             await processBatch(textQuestions, manual);
             return;
@@ -253,6 +292,12 @@ export default defineContentScript({
           return;
         }
 
+        // 自动识别只处理「像一道题」的内容：视频页正文/课程介绍常被启发式误判为题干，
+        // 命中不了题目特征时静默跳过（手动触发 Alt+A 仍然可用）
+        if (!manual && !looksLikeQuestion(questionData.text, (questionData.options ?? []).map((o) => o.text))) {
+          return;
+        }
+
         // ---- 题干过短 → 疑似图片题：视觉优先，OCR 兜底 ----
         let questionText = questionData.text;
         let imageDataUrl: string | undefined;
@@ -261,9 +306,7 @@ export default defineContentScript({
           try {
             const settings = await getSettings();
             // 视觉链路可用性：本地/独立视觉已配置即可（无多模态解析供应商不再阻断图片题）
-            const apiAllowed =
-              settings.useThirdPartyAPI || settings.localParseEnabled || settings.localVisionEnabled;
-            visionCandidate = settings.visionEnabled && apiAllowed && isVisionConfigured(settings);
+            visionCandidate = settings.visionEnabled && isAnsweringEnabled(settings) && isVisionConfigured(settings);
           } catch {
             visionCandidate = false;
           }
@@ -276,6 +319,51 @@ export default defineContentScript({
             const ocrText = await recognizeTextWithOCR(questionData.element);
             if (ocrText && ocrText.length > questionText.length) {
               questionText = cleanText(ocrText);
+            }
+          }
+        } else if (hasEncryptedFont(questionData.element)) {
+          // 页面使用加密字体（字形改码）：优先尝试字形还原，失败再退回截图识别
+          let decodedOk = false;
+          try {
+            const mapping = await mappingForElement(questionData.element);
+            if (mapping) {
+              const restored = applyMapping(questionData.text, mapping);
+              console.info(
+                `[content] 加密字体还原：映射 ${Object.keys(mapping).length} 条，覆盖率 ${(restored.coverage * 100).toFixed(0)}%`,
+              );
+              if (restored.coverage >= 0.8) {
+                questionText = restored.decoded;
+                // 选项同样被改码，一并还原
+                for (const option of questionData.options) {
+                  option.text = applyMapping(option.text, mapping).decoded;
+                }
+                decodedOk = true;
+                if (manual) toast.show(t('toast.fontDecoded'), 'success');
+              }
+            } else {
+              console.warn('[content] 未能从字体文件建立还原映射（可能是 woff2 或字形名缺失）');
+            }
+          } catch (err) {
+            console.warn('[content] 字体还原失败，改用截图识别:', err);
+          }
+
+          if (!decodedOk) {
+            if (manual) toast.show(t('toast.encryptedFont'), 'info');
+            // 截图范围扩到「题干 + 选项」的共同祖先，否则选项文字也在图外
+            const shotTarget =
+              commonAncestor(questionData.element, questionData.options[0]?.element) ?? questionData.element;
+            imageDataUrl = (await captureElementImage(shotTarget)) ?? undefined;
+            // 截图之外一定再跑一次 OCR：面板要显示可读题干，模型也需要文本上下文
+            try {
+              const ocrText = cleanText(await recognizeTextWithOCR(questionData.element));
+              if (ocrText.length >= 8) {
+                questionText = ocrText;
+                console.info('[content] 加密字体已改用 OCR 文本:', ocrText.slice(0, 40));
+              } else {
+                console.warn('[content] OCR 未识别出可用文本，题干仍为页面原始（乱码）内容');
+              }
+            } catch (err) {
+              console.warn('[content] 加密字体 OCR 失败:', err);
             }
           }
         }
@@ -309,7 +397,7 @@ export default defineContentScript({
           imageDataUrl,
         });
 
-        if (response.success) {
+        if (response?.success) {
           const result = response.result;
           showResultPanel(questionData, result, !!imageDataUrl);
           highlightAnswer(questionData, result);
@@ -324,9 +412,10 @@ export default defineContentScript({
           });
         } else {
           // 失败反馈无论手动/自动都展示（错误重要）
-          toast.show(response.error, 'error');
-          panel.showError(response.error);
-          notify({ type: 'ERROR_OCCURRED', error: response.error });
+          const error = response?.error ?? '后台无响应，请刷新页面后重试';
+          toast.show(error, 'error');
+          panel.showError(error);
+          notify({ type: 'ERROR_OCCURRED', error });
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -354,6 +443,15 @@ export default defineContentScript({
       state.lastQuestionKey = key;
       state.lastProcessedTime = Date.now();
 
+      // 加密字体：批量题同样要还原，否则整批题干/选项都是乱码
+      for (const question of questions) {
+        if (!hasEncryptedFont(question.element)) continue;
+        const mapping = await mappingForElement(question.element);
+        if (!mapping) continue;
+        question.text = applyMapping(question.text, mapping).decoded;
+        for (const option of question.options) option.text = applyMapping(option.text, mapping).decoded;
+      }
+
       notify({ type: 'PROCESSING_QUESTION', question: t('popup.batchQuestion', questions.length) });
 
       // 批量链路为非流式：先显示提示骨架，结果就绪后整页渲染
@@ -365,7 +463,7 @@ export default defineContentScript({
         items: questions.map((q) => ({ question: q.text, options: q.options.map((opt) => opt.text) })),
       });
 
-      if (response.success) {
+      if (response?.success) {
         const results = response.result;
         const entries = questions.map((q, i) => {
           const r = results[i] ?? null;
@@ -392,9 +490,10 @@ export default defineContentScript({
         panel.showBatch(entries);
         if (manual) toast.show(t('toast.batchDone'), 'success');
       } else {
-        toast.show(response.error, 'error');
-        panel.showError(response.error);
-        notify({ type: 'ERROR_OCCURRED', error: response.error });
+        const error = response?.error ?? '后台无响应，请刷新页面后重试';
+        toast.show(error, 'error');
+        panel.showError(error);
+        notify({ type: 'ERROR_OCCURRED', error });
       }
     }
 
@@ -456,11 +555,14 @@ export default defineContentScript({
       }
     }
 
-    function initialize(): void {
-      if (!isSupportedLearningPage()) return;
+    function initialize(): void {      if (!isSupportedLearningPage()) return;
       overrideAntiCopyStyles();
       overrideAntiCopyEvents();
       checkInitialStatus();
+      // 视频控制（倍速 / 自动连播 / 后台保活）与答题互不影响，失败静默
+      void mountVideoControl().catch((err) => {
+        console.warn('[content] 视频控制初始化失败:', err);
+      });
     }
 
     // document_idle 注入时 load 事件可能已触发，需两路处理

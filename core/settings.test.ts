@@ -44,11 +44,12 @@ describe('initializeSettings（首次运行默认值）', () => {
 
     const written = stores.sync.data;
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
-      if (key === 'apiKey' || key === 'visionApiKey') continue;
+      if (key === 'apiKey' || key === 'visionApiKey' || key === 'agentToken') continue;
       expect(written[key]).toEqual(value);
     }
     expect(written.apiKey).toBeUndefined();
     expect(written.visionApiKey).toBeUndefined();
+    expect(written.agentToken).toBeUndefined();
   });
 
   it('已有值不覆盖（不重置用户配置）', async () => {

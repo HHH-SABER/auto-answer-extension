@@ -28,11 +28,17 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     expect(perms).not.toContain('history');
     expect(perms).not.toContain('cookies');
     expect(perms).not.toContain('<all_urls>');
-    // runtime 注册模式：平台域名由 WXT 并入 host_permissions（8 个学习平台）
+    // runtime 注册模式：平台域名由 WXT 并入 host_permissions（11 个平台）
     const host: string[] = manifest.host_permissions;
     expect(host).toContain('https://dashscope.aliyuncs.com/*');
-    expect(host.filter((h) => h !== 'https://dashscope.aliyuncs.com/*')).toHaveLength(8);
-    expect(host.every((h) => h.includes('yuketang') || h.includes('rainclassroom') || h.includes('xuetangx') || h.includes('zhihuishu') || h.includes('icourse163') || h.includes('chaoxing') || h.includes('dashscope'))).toBe(true);
+    expect(host.filter((h) => h !== 'https://dashscope.aliyuncs.com/*')).toHaveLength(11);
+    expect(
+      host.every((h) =>
+        ['yuketang', 'rainclassroom', 'xuetangx', 'zhihuishu', 'icourse163', 'chaoxing', 'imooc', 'study.163', 'bilibili', 'dashscope'].some(
+          (keyword) => h.includes(keyword),
+        ),
+      ),
+    ).toBe(true);
   });
 
   it('web_accessible_resources 不暴露 popup.js，仅 libs 且限定域名', () => {
@@ -51,6 +57,9 @@ describe.skipIf(!manifestExists)('构建产物 manifest 安全断言', () => {
     // 本地模型接入（Ollama/LM Studio 等任意端口）
     expect(csp).toContain('http://localhost:*');
     expect(csp).toContain('http://127.0.0.1:*');
+    // 本地 Agent WebSocket（offscreen 长连接）
+    expect(csp).toContain('ws://localhost:*');
+    expect(csp).toContain('ws://127.0.0.1:*');
   });
 
   it('可选主机权限仅包含已知供应商与本地端点（B1 供应商预设）', () => {

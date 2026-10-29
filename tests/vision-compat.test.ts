@@ -36,6 +36,20 @@ const baseSettings: Settings = {
   enableLocalDB: true,
   isEnabled: true,
   maxRetries: 0,
+  agentEnabled: false,
+  agentMode: 'fallback',
+  agentTransport: 'http-sse',
+  agentEndpoint: '',
+  agentToken: '',
+  agentTimeoutMs: 60_000,
+  agentHealthCheckSec: 60,
+  videoControlEnabled: true,
+  videoDefaultRate: 1,
+  videoRateStep: 0.25,
+  videoAutoNext: true,
+  videoKeepPlaying: true,
+  videoResumeAcrossPages: true,
+  videoShowOverlay: true,
 };
 
 const IMAGE = 'data:image/jpeg;base64,AAA';

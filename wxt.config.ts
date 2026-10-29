@@ -10,6 +10,10 @@ export const LEARNING_PLATFORM_MATCHES = [
   '*://*.zhihuishu.com/*',
   '*://*.icourse163.org/*',
   '*://*.chaoxing.com/*',
+  // 视频控制目标站点（慕课网 / 网易云课堂 / B站学习区）
+  '*://*.imooc.com/*',
+  '*://*.study.163.com/*',
+  '*://*.bilibili.com/*',
 ];
 
 /** B1 可选供应商端点（Chrome MV3 走 optional_host_permissions 运行时授权） */
@@ -31,6 +35,9 @@ const PROVIDER_API_ORIGINS = [
   // 本地模型（Ollama 11434 / LM Studio 1234 / vLLM 8000 等任意端口）
   'http://localhost:*',
   'http://127.0.0.1:*',
+  // 本地 Agent WebSocket（offscreen 持有长连接）
+  'ws://localhost:*',
+  'ws://127.0.0.1:*',
 ];
 
 /** D3：Tesseract 语言包 CDN（仅 connect-src 数据拉取；worker/wasm core 已本地打包到 libs/tesseract/） */
@@ -59,7 +66,8 @@ export default defineConfig({
           },
         }
       : {
-          permissions: ['storage', 'activeTab', 'scripting'],
+          // offscreen：Tesseract OCR 与本地 Agent WebSocket 长连接（MV3 必需）
+          permissions: ['storage', 'activeTab', 'scripting', 'offscreen'],
           // B1 供应商预设/自定义端点：运行时按需授权（不扩大安装时权限面）
           optional_host_permissions: OPTIONAL_HOST_PATTERNS,
         }),

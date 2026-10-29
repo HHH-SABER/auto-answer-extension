@@ -4,6 +4,7 @@
  * 平台专属选择器（如雨课堂 yt-* 家族）位于 core/adapters/，通用列表只保留跨平台模式。
  */
 import { getActiveAdapter, mergeSelectors } from './adapters';
+import { stripQuestionNoise } from './text';
 
 export interface DetectedOption {
   element: Element;
@@ -30,6 +31,9 @@ const LEARNING_PLATFORM_DOMAINS = [
   'zhihuishu.com',
   'icourse163.org',
   'chaoxing.com',
+  'imooc.com',
+  'study.163.com',
+  'bilibili.com',
 ];
 
 /**
@@ -369,10 +373,11 @@ function optionSelectorList(): string[] {
   return mergedSelectorCache!.option;
 }
 
-/** 题干文本提取：适配器覆盖优先，默认通用增强提取 */
+/** 题干文本提取：适配器覆盖优先，默认通用增强提取；统一清理答题卡/题号导航噪音 */
 export function extractQuestionText(element: Element): string {
   const adapter = getActiveAdapter();
-  return adapter?.extractQuestionText?.(element) ?? enhancedTextExtraction(element);
+  const raw = adapter?.extractQuestionText?.(element) ?? enhancedTextExtraction(element);
+  return stripQuestionNoise(raw);
 }
 
 /** 选项文本提取：适配器覆盖优先 */

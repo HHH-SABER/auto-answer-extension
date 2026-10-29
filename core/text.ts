@@ -56,6 +56,35 @@ export function normalizeForCompare(text: string): string {
   return (text || '').toLowerCase().replace(/\s+/g, '');
 }
 
+/**
+ * 题干噪音清理：剔除页面导航/答题卡/题号条等被容器一并包进来的文本。
+ *
+ * 典型场景（雨课堂作业页）：题干元素外层包含「展开1/20 题 1 2 3 … 20」这样的答题卡导航，
+ * 直接送进模型会污染题干、也会让题库匹配失效。这里只清「明确不是题干」的片段。
+ */
+export function stripQuestionNoise(text: string): string {
+  if (!text) return '';
+
+  let out = text;
+  // 答题卡展开/收起与题号进度
+  out = out.replace(/展开\s*\d+\s*\/\s*\d+/g, ' ');
+  out = out.replace(/收起/g, ' ');
+  out = out.replace(/答题卡/g, ' ');
+  // 「题 1 2 3 … 20」连续题号序列（≥4 个数字才判定为导航）
+  out = out.replace(/题(?:\s*\d{1,3}){4,}/g, ' ');
+  // 独立的 "1/20" 进度
+  out = out.replace(/(?:^|\s)\d{1,3}\s*\/\s*\d{1,3}(?=\s|$)/g, ' ');
+  // 题干前的题号 + 题型词（如 "2.单选题" → "单选题"）
+  out = out.replace(
+    /^\s*\d{1,3}\s*[.、]\s*(?=(?:单选题|多选题|判断题|填空题|简答题|不定项|选择题))/,
+    ' ',
+  );
+  // 题号序列可能把「2.单选题」里的 2 也吃掉，留下孤立标点，统一清掉行首标点
+  out = out.replace(/^[\s.、:：·]+/, '');
+
+  return out.replace(/\s+/g, ' ').trim();
+}
+
 /** 题库主键归一化：清理 + 去标点 + 小写 */
 export function normalizeQuestionKey(question: string): string {
   return cleanText(question)

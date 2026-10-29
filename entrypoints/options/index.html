@@ -195,6 +195,119 @@
                 </div>
             </section>
 
+            <!-- ======== 本地 Agent 接入 ======== -->
+            <section class="card" aria-labelledby="sec-agent">
+                <h2 id="sec-agent" data-i18n="options.section.agent">本地 Agent</h2>
+                <p class="card-desc" data-i18n="options.agent.desc">云端 API 不可用或未配置时，自动切换到本机 Agent 服务获取答案</p>
+
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="agent-enabled" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title" data-i18n="options.agent.enable">启用本地 Agent</span>
+                            <span class="switch-desc" data-i18n="options.agent.enableDesc">默认关闭；开启后按下方策略参与答题</span>
+                        </span>
+                    </label>
+                </div>
+                <div id="agent-section" style="display:none;">
+                    <div class="field-group">
+                        <label class="field-label" for="agent-mode" data-i18n="options.agent.mode.label">切换策略</label>
+                        <select id="agent-mode">
+                            <option value="fallback" data-i18n="options.agent.mode.fallback">云端优先，失败降级到本地</option>
+                            <option value="preferred" data-i18n="options.agent.mode.preferred">本地优先，失败回退云端</option>
+                            <option value="only" data-i18n="options.agent.mode.only">仅使用本地 Agent</option>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="agent-transport" data-i18n="options.agent.transport.label">通信方式</label>
+                        <select id="agent-transport">
+                            <option value="http-sse" data-i18n="options.agent.transport.http">HTTP + SSE</option>
+                            <option value="ws" data-i18n="options.agent.transport.ws">WebSocket</option>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="agent-endpoint" data-i18n="options.agent.endpoint.label">Agent 端点</label>
+                        <input type="text" id="agent-endpoint" data-i18n-placeholder="options.agent.endpoint.placeholder" placeholder="http://127.0.0.1:8765">
+                    </div>
+                    <div class="field-group">
+                        <label class="field-label" for="agent-token" data-i18n="options.agent.token.label">访问令牌（可选）</label>
+                        <input type="password" id="agent-token" data-i18n-placeholder="options.agent.token.placeholder" placeholder="留空表示不鉴权">
+                        <div class="note" data-i18n="options.agent.token.localNote">令牌仅保存在本机浏览器（storage.local），不随账号云同步</div>
+                    </div>
+                    <div class="field-group field-row">
+                        <button type="button" id="test-agent-btn" class="btn-secondary" data-i18n="options.agent.test">测试连接</button>
+                        <span id="agent-test-result" class="test-result"></span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ======== 视频控制 ======== -->
+            <section class="card" aria-labelledby="sec-video">
+                <h2 id="sec-video" data-i18n="options.section.video">视频控制</h2>
+                <p class="card-desc" data-i18n="options.video.desc">倍速播放、播完自动连播下一节、切标签页不暂停</p>
+
+                <div class="field-group">
+                    <label class="switch-row">
+                        <input type="checkbox" id="video-control-enabled" class="switch-input">
+                        <span class="switch-label">
+                            <span class="switch-title" data-i18n="options.video.enable">启用视频控制</span>
+                            <span class="switch-desc" data-i18n="options.video.enableDesc">仅对学习平台视频页生效</span>
+                        </span>
+                    </label>
+                </div>
+                <div id="video-section" style="display:none;">
+                    <div class="field-group">
+                        <label class="field-label" for="video-default-rate" data-i18n="options.video.rate.label">默认倍速</label>
+                        <select id="video-default-rate">
+                            <option value="0.75">0.75×</option>
+                            <option value="1">1×</option>
+                            <option value="1.25">1.25×</option>
+                            <option value="1.5">1.5×</option>
+                            <option value="1.75">1.75×</option>
+                            <option value="2">2×</option>
+                            <option value="2.5">2.5×</option>
+                            <option value="3">3×</option>
+                        </select>
+                    </div>
+                    <div class="field-group">
+                        <label class="switch-row">
+                            <input type="checkbox" id="video-auto-next" class="switch-input">
+                            <span class="switch-label">
+                                <span class="switch-title" data-i18n="options.video.autoNext">播完自动连播下一节</span>
+                                <span class="switch-desc" data-i18n="options.video.autoNextDesc">自动点击播放器或课程目录中的「下一节」</span>
+                            </span>
+                        </label>
+                    </div>
+                    <div class="field-group">
+                        <label class="switch-row">
+                            <input type="checkbox" id="video-keep-playing" class="switch-input">
+                            <span class="switch-label">
+                                <span class="switch-title" data-i18n="options.video.keepPlaying">切标签页不暂停</span>
+                                <span class="switch-desc" data-i18n="options.video.keepPlayingDesc">拦截站点在页面不可见时的自动暂停；手动暂停仍然有效</span>
+                            </span>
+                        </label>
+                    </div>
+                    <div class="field-group">
+                        <label class="switch-row">
+                            <input type="checkbox" id="video-resume" class="switch-input">
+                            <span class="switch-label">
+                                <span class="switch-title" data-i18n="options.video.resume">跨页面进度续播</span>
+                                <span class="switch-desc" data-i18n="options.video.resumeDesc">整页跳转后自动回到原播放进度</span>
+                            </span>
+                        </label>
+                    </div>
+                    <div class="field-group">
+                        <label class="switch-row">
+                            <input type="checkbox" id="video-show-overlay" class="switch-input">
+                            <span class="switch-label">
+                                <span class="switch-title" data-i18n="options.video.overlay">显示页面内控制条</span>
+                                <span class="switch-desc" data-i18n="options.video.overlayDesc">视频右下角浮动控制条，可拖拽与折叠</span>
+                            </span>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
             <!-- ======== 平台注入管理 ======== -->
             <section class="card" aria-labelledby="sec-platforms">
                 <h2 id="sec-platforms" data-i18n="options.section.platforms">平台注入管理</h2>

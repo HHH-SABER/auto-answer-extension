@@ -5,12 +5,14 @@ import { PROVIDER_PRESETS, providerSupportsVision } from '../../core/presets';
 import { detectModelMultimodal, formatCapabilityLine } from '../../core/model-capabilities';
 import { getVisionStatus } from '../../core/chains';
 import { applyI18n, t, type MessageKey } from '../../core/i18n';
+import { send } from '../../core/messaging';
 import { PLATFORMS, ENABLED_PLATFORMS_KEY, normalizeEnabledPlatforms } from '../../core/platforms';
 import type { ProviderId, Settings } from '../../core/types';
 
 const PROVIDER_IDS: ProviderId[] = ['qwen', 'deepseek', 'moonshot', 'glm', 'custom'];
 /** 独立视觉供应商可选项（deepseek 无视觉模型，不在列） */
 const VISION_PROVIDER_IDS: ProviderId[] = ['qwen', 'moonshot', 'glm', 'custom'];
+const AGENT_MODES: Settings['agentMode'][] = ['off', 'fallback', 'preferred', 'only'];
 
 const elements = {
   apiEnabledCheckbox: document.getElementById('api-enabled') as HTMLInputElement,
@@ -46,6 +48,21 @@ const elements = {
   localVisionModelInput: document.getElementById('local-vision-model') as HTMLInputElement,
   localVisionTestBtn: document.getElementById('test-local-vision-btn') as HTMLButtonElement,
   localVisionTestResult: document.getElementById('local-vision-test-result') as HTMLElement,
+  agentEnabledCheckbox: document.getElementById('agent-enabled') as HTMLInputElement,
+  agentSection: document.getElementById('agent-section') as HTMLElement,
+  agentModeSelect: document.getElementById('agent-mode') as HTMLSelectElement,
+  agentTransportSelect: document.getElementById('agent-transport') as HTMLSelectElement,
+  agentEndpointInput: document.getElementById('agent-endpoint') as HTMLInputElement,
+  agentTokenInput: document.getElementById('agent-token') as HTMLInputElement,
+  agentTestBtn: document.getElementById('test-agent-btn') as HTMLButtonElement,
+  agentTestResult: document.getElementById('agent-test-result') as HTMLElement,
+  videoControlEnabledCheckbox: document.getElementById('video-control-enabled') as HTMLInputElement,
+  videoSection: document.getElementById('video-section') as HTMLElement,
+  videoDefaultRateSelect: document.getElementById('video-default-rate') as HTMLSelectElement,
+  videoAutoNextCheckbox: document.getElementById('video-auto-next') as HTMLInputElement,
+  videoKeepPlayingCheckbox: document.getElementById('video-keep-playing') as HTMLInputElement,
+  videoResumeCheckbox: document.getElementById('video-resume') as HTMLInputElement,
+  videoShowOverlayCheckbox: document.getElementById('video-show-overlay') as HTMLInputElement,
   saveBtn: document.getElementById('save-btn') as HTMLButtonElement,
   statusEl: document.getElementById('status') as HTMLElement,
 };
@@ -78,6 +95,22 @@ function formSettings(): Settings {
     enableLocalDB: elements.enableLocalDbCheckbox.checked,
     isEnabled: true,
     maxRetries: 3,
+    agentEnabled: elements.agentEnabledCheckbox.checked,
+    agentMode: AGENT_MODES.includes(elements.agentModeSelect.value as Settings['agentMode'])
+      ? (elements.agentModeSelect.value as Settings['agentMode'])
+      : 'fallback',
+    agentTransport: elements.agentTransportSelect.value === 'ws' ? 'ws' : 'http-sse',
+    agentEndpoint: elements.agentEndpointInput.value.trim(),
+    agentToken: elements.agentTokenInput.value.trim(),
+    agentTimeoutMs: 60_000,
+    agentHealthCheckSec: 60,
+    videoControlEnabled: elements.videoControlEnabledCheckbox.checked,
+    videoDefaultRate: Number(elements.videoDefaultRateSelect.value) || 1,
+    videoRateStep: 0.25,
+    videoAutoNext: elements.videoAutoNextCheckbox.checked,
+    videoKeepPlaying: elements.videoKeepPlayingCheckbox.checked,
+    videoResumeAcrossPages: elements.videoResumeCheckbox.checked,
+    videoShowOverlay: elements.videoShowOverlayCheckbox.checked,
   };
 }
 
@@ -167,6 +200,8 @@ function updateSectionVisibility(): void {
   elements.visionCustomSection.style.display = elements.visionProviderIdSelect.value === 'custom' ? 'block' : 'none';
   elements.localParseSection.style.display = elements.localParseEnabledCheckbox.checked ? 'block' : 'none';
   elements.localVisionSection.style.display = elements.localVisionEnabledCheckbox.checked ? 'block' : 'none';
+  elements.agentSection.style.display = elements.agentEnabledCheckbox.checked ? 'block' : 'none';
+  elements.videoSection.style.display = elements.videoControlEnabledCheckbox.checked ? 'block' : 'none';
 }
 
 /** 密钥获取提示随解析供应商切换（文案见 i18n options.keyHint.*） */
@@ -198,6 +233,17 @@ async function loadSettings(): Promise<void> {
   elements.localVisionEnabledCheckbox.checked = settings.localVisionEnabled;
   elements.localVisionBaseUrlInput.value = settings.localVisionBaseUrl;
   elements.localVisionModelInput.value = settings.localVisionModel;
+  elements.agentEnabledCheckbox.checked = settings.agentEnabled;
+  elements.agentModeSelect.value = settings.agentMode;
+  elements.agentTransportSelect.value = settings.agentTransport;
+  elements.agentEndpointInput.value = settings.agentEndpoint;
+  elements.agentTokenInput.value = settings.agentToken;
+  elements.videoControlEnabledCheckbox.checked = settings.videoControlEnabled;
+  elements.videoDefaultRateSelect.value = String(settings.videoDefaultRate);
+  elements.videoAutoNextCheckbox.checked = settings.videoAutoNext;
+  elements.videoKeepPlayingCheckbox.checked = settings.videoKeepPlaying;
+  elements.videoResumeCheckbox.checked = settings.videoResumeAcrossPages;
+  elements.videoShowOverlayCheckbox.checked = settings.videoShowOverlay;
   updateSectionVisibility();
   updateVisionStatus();
   updateModelCapabilityStatuses();
@@ -241,6 +287,10 @@ async function ensureProviderOrigin(settings: Settings): Promise<void> {
   if (settings.localVisionEnabled && settings.localVisionBaseUrl) {
     originPatterns.add(originPatternOf(settings.localVisionBaseUrl));
   }
+  // 本地 Agent 端点：localhost/127.0.0.1 在 optional_host_permissions 内，仍需运行时授权
+  if (settings.agentEnabled && settings.agentEndpoint) {
+    originPatterns.add(originPatternOf(settings.agentEndpoint));
+  }
 
   for (const pattern of originPatterns) {
     if (!pattern) continue;
@@ -253,10 +303,12 @@ async function ensureProviderOrigin(settings: Settings): Promise<void> {
   }
 }
 
-/** URL → 域名授权模式（origin + 通配路径） */
+/** URL → 域名授权模式（origin + 通配路径）；ws/wss 归一化为 http/https（权限不认 ws scheme） */
 function originPatternOf(url: string): string {
   try {
-    return new URL(url).origin + '/*';
+    const parsed = new URL(url);
+    const protocol = parsed.protocol === 'ws:' ? 'http:' : parsed.protocol === 'wss:' ? 'https:' : parsed.protocol;
+    return `${protocol}//${parsed.host}/*`;
   } catch {
     throw new Error(`baseURL 格式不正确: ${url}`);
   }
@@ -372,7 +424,10 @@ type PlatformNameKey =
   | 'platform.name.xuetangx'
   | 'platform.name.zhihuishu'
   | 'platform.name.icourse163'
-  | 'platform.name.chaoxing';
+  | 'platform.name.chaoxing'
+  | 'platform.name.imooc'
+  | 'platform.name.study163'
+  | 'platform.name.bilibili';
 function platformNameKey(id: string): PlatformNameKey {
   return `platform.name.${id}` as PlatformNameKey;
 }
@@ -407,6 +462,36 @@ async function loadPlatforms(): Promise<void> {
     text.textContent = t(platformNameKey(platform.id));
     row.append(checkbox, text);
     list.appendChild(row);
+  }
+}
+
+// ======================
+// 本地 Agent 测试连接
+// ======================
+
+/** 经 background 强制探测一次 Agent（与真实请求走同一条传输链路） */
+async function testAgentConnection(): Promise<void> {
+  const btn = elements.agentTestBtn;
+  const resultEl = elements.agentTestResult;
+  btn.disabled = true;
+  resultEl.textContent = t('options.agent.testing');
+  try {
+    // 先用表单值临时落盘，确保 background 读到的是最新端点（未保存时也能测）
+    await saveSettings({ agentEndpoint: elements.agentEndpointInput.value.trim(), agentToken: elements.agentTokenInput.value.trim() });
+    const response = await send({ type: 'AGENT_PROBE' });
+    if (response.success) {
+      const version = response.result.version ? `v${response.result.version}` : 'Agent';
+      resultEl.textContent = t('options.agent.testOk', version, String(response.result.latencyMs));
+      resultEl.className = 'test-result success';
+    } else {
+      resultEl.textContent = t('options.agent.testFail', response.error);
+      resultEl.className = 'test-result error';
+    }
+  } catch (err) {
+    resultEl.textContent = t('options.agent.testFail', err instanceof Error ? err.message : String(err));
+    resultEl.className = 'test-result error';
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -454,6 +539,9 @@ document.addEventListener('DOMContentLoaded', () => {
   elements.localVisionTestBtn.addEventListener('click', () =>
     void testLocalEndpoint(elements.localVisionBaseUrlInput.value.trim(), elements.localVisionTestResult, elements.localVisionTestBtn),
   );
+  elements.agentEnabledCheckbox.addEventListener('change', refreshUi);
+  elements.videoControlEnabledCheckbox.addEventListener('change', refreshUi);
+  elements.agentTestBtn.addEventListener('click', () => void testAgentConnection());
 
   loadSettings();
   loadPlatforms();

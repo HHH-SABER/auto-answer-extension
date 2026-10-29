@@ -5,6 +5,93 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.20.1] - 2026-10-29
+
+### 加密字体页面：OCR 必定执行 + 还原诊断日志
+
+- **修复**：加密字体页面此前只在「截图失败」时才跑 OCR，导致截图成功时面板仍显示乱码题干。现在改为：还原失败 → 先截图（供视觉模型/本地 Agent）→ **同时必定对题干跑一次 OCR**，用 OCR 文本替换乱码题干（面板与请求都能读到可读文本）。
+- **诊断增强**：`core/font-decode.ts` 与 `content.ts` 增加明确日志，便于定位还原失败原因：
+  - `[font-decode] 未找到 family=... 的 @font-face（已收集 N 条）`
+  - `[font-decode] 字体 <family> 大小 xxKB，魔数 wOF2/TTF`
+  - `[font-decode] 字体为 woff2，暂不支持解析`
+  - `[content] 加密字体还原：映射 N 条，覆盖率 xx%`
+- 还原覆盖率不足 80% 时不再静默：日志会说明并自动落到截图 + OCR 路径。
+
+## [1.20.0] - 2026-10-29
+
+### 加密字体「字形还原」：把乱码还原成明文（不再依赖截图）
+
+- **新增 `core/font-decode.ts`**：解析页面 `@font-face` 指向的字体文件（支持 base64 内联与 http URL），用 `opentype.js` 读取 `post` 表中的字形名（`uni5F3A`），构建「乱码码位 → 真实字符」映射。
+  - `glyphNameToChar()` / `buildMappingFromGlyphs()` / `applyMapping()` 均为纯函数，可单测
+  - `loadMappingForFamily()` 按字体族缓存映射，整页只解析一次
+  - woff2 暂不支持：检测到 `wOF2` 头直接放弃并回落截图路径
+- **`entrypoints/content.ts`**：检测到加密字体时先尝试字形还原，题干与选项一起还原；单题覆盖率 ≥ 80% 才采用（避免错误还原），否则回退「截图 → 视觉模型 / 本地 Agent」；批量链路同样在发请求前还原。
+- **新增提示**：还原成功提示「已还原加密字体的题目文字」；失败仍是「检测到页面字体加密，已改用截图识别…」。
+- **依赖**：新增 `opentype.js`（MIT，约 200KB）与 `@types/opentype.js`。
+- **测试**：新增 `core/font-decode.test.ts` 13 条（字形名解析、多码位共用字形、映射覆盖率、src 提取）。
+
+## [1.19.0] - 2026-10-29
+
+### 加密字体（字形改码）识别：自动改用截图识别
+
+- **现场证据**：雨课堂作业页同一道题，DOM 文本是「必核 / 须照 / 风原 / 症粒」，页面实际渲染是「党性 / 道德 / 纪律 / 品行」——平台用自定义字体做了字形改码（`xuetangx-com-encrypted-font`），`innerText` 拿到的永远是错的，文本清洗无法修复。
+- **新增 `core/font-cipher.ts`**：
+  - `isEncryptedFontFamily()`：命中 encrypted / cxsecret / obfuscat 等已知命名
+  - `collectFontFaces()`：收集页面 `@font-face` 的 family 及是否 **base64 内联**（雨课堂把加密字体直接内联在 style 里）
+  - `hasEncryptedFont(el, faces?)`：计算样式与 `@font-face` 交叉判定（系统字体白名单避免误判）
+  - `looksGarbled()`：中文句子中出现孤立 ASCII 字符的兜底信号（仅用于日志）
+- **`entrypoints/content.ts`**：检测到题干使用加密字体时不再信任 `innerText`，改为把「题干 + 选项」的共同祖先元素截图（`commonAncestor` + `captureElementImage`），交给视觉模型或本地 Agent 看渲染结果作答；截图失败时回退 OCR。新增 i18n `toast.encryptedFont`。
+- **`tools/agent-bridge.mjs`**：接收 `imageDataUrl` 并落盘到 `tools/.inbox/q<id>.jpg`，`/admin/pending` 返回 `imagePath`，助手可直接看图作答（配合字形改码场景）。
+- **测试**：新增 `core/font-cipher.test.ts` 13 条（命名命中、哈希家族、base64 内联、系统字体不误判、乱码信号）。
+
+## [1.18.2] - 2026-10-29
+
+### 新增联调工具：Agent 桥（助手在环作答）
+
+- 新增 `tools/agent-bridge.mjs`：插件侧契约与 `local-agent-server.mjs` 一致（`/v1/agent/health`、`/v1/agent/answer` SSE），但把题目挂起等待人工/助手作答；提供 `GET /admin/pending`、`POST /admin/reply` 与可视化控制台 `/admin`。用于没有任何 API 密钥时验证「插件 → 本地 Agent → 答案回传 → 面板渲染」全链路。
+- `tools/README-agent.md` 补充该工具的用法与端点说明。
+- 仅新增开发期工具，扩展运行行为不变。
+
+## [1.18.1] - 2026-10-29
+
+### 题干噪音清理 + 未配置后端提示可操作化
+
+- **修复**：雨课堂作业页题干会带上答题卡导航（`展开1/20 题 1 2 3 … 20`），污染题干并影响题库匹配。新增 `core/text.ts#stripQuestionNoise()`，在 `extractQuestionText()` 统一清理：`展开N/M`、`题 + 连续题号（≥4 个）`、独立进度 `10/20`、`答题卡/收起` 按钮文字、题干前缀题号（`2.单选题` → `单选题`）；保留题目中正常数字与分数。
+- **改进**：未配置任何后端时的报错由「未启用API解析，请在设置中开启」改为「未配置可用的答题后端：请在设置中填写 API 密钥，或启用本地模型 / 本地 Agent」，与当前设置页的分区名称一致。
+- **测试**：`core/text.test.ts` 新增 5 条（噪音清理、数字保留、短题号序列不误删、按钮文字、空输入）；全量 371 用例通过。
+
+## [1.18.0] - 2026-10-29
+
+### 本地 Agent 接入 + 视频控制（倍速 / 连播 / 后台保活）
+
+#### 新增：本地 Agent 接入（云端不可用时自动切换）
+- **`core/agent/` 模块**：`protocol.ts`（`AgentTransport` 契约，后续 DSH 等后端实现同一接口即可接入）、`errors.ts`（统一错误分类 config/auth/rateLimit/network/timeout/server/protocol/aborted）、`sse.ts`（SSE 分帧纯函数）、`config.ts`、`state.ts`（熔断状态，storage.session 跨 SW 重启存活）。
+- **双传输**：`transport/http-sse.ts`（background 内 fetch 流）与 `transport/ws.ts` + `core/agent/offscreen-ws.ts`（WS 由 offscreen 文档持有，规避 MV3 SW 30s 回收；心跳 20s、退避重连、按 reqId 分发事件）。
+- **统一门面 `core/answer-service.ts`**：`askAnswer()` 成为上层唯一入口，`background.resolveAnswer` 改为调用它；支持 4 种策略（后台优先/本地优先/仅本地/关闭）与降级矩阵（云端未配置、401/403、429/5xx/超时/网络错误自动切本地；本地失败回退云端；用户取消不降级）。
+- **熔断**：本地 Agent 连续失败 3 次进入 60s 冷却，期间直接走云端，避免每次请求都等超时。
+- **设置页新增「本地 Agent」卡片**：开关、切换策略、通信方式（HTTP+SSE / WebSocket）、端点、令牌（存 storage.local）、测试连接。
+- **联调工具 `tools/local-agent-server.mjs`**：HTTP+SSE 与 WS 双端点，默认 mock 后端，可 `--upstream` 转发到任意 OpenAI 兼容模型（含本机 Ollama）；契约见 `tools/README-agent.md`。
+- manifest 补 `offscreen` 权限（此前代码已调用但未声明，被 try/catch 静默吞掉）与 `ws://localhost:*` / `ws://127.0.0.1:*` CSP。
+
+#### 新增：视频控制（学习平台视频页）
+- **倍速与反重置**（`core/video/rate.ts`）：批量施加 `playbackRate`，监听 `ratechange` 把站点重置的速率改回；用户手势（`userActivation.isActive`）期间让位，不与用户抢；按站点记忆倍速。
+- **自动连播下一节**（`core/video/auto-next.ts`）：`ended` 为主 + 临近结尾兜底；平台选择器 → 课程目录当前项的下一个 → 文本兜底三级查找；3s 防重复、找不到时仅记录不打断。
+- **后台保活**（`entrypoints/video-guard.content.ts`，MAIN world）：改写 `visibilityState/hidden/hasFocus`、拦截非用户手势的 `pause()`、吞掉站点 `visibilitychange/blur/pagehide` 监听；仅当 `documentElement.dataset.aaKeepPlaying === '1'` 生效。
+- **跨页面进度续播**（`core/video/resume.ts`）：整页导航会销毁文档（浏览器限制，无法真正保活），改为 `pagehide` 前存进度到 storage.session（TTL 30 分钟），新页面自动 seek 并恢复倍速。
+- **页面内控制条**（`core/video/overlay.ts`）：独立 Shadow DOM，吸附视频右下角，可拖拽/折叠，含倍速预设、连播/后台开关、画中画、按倍速折算的剩余时长。
+- 新增平台接入：慕课网 imooc.com、网易云课堂 study.163.com、B站 bilibili.com（含适配器、平台注册表、域名匹配四处同步）。
+
+#### 修复
+- **消息响应兼容性（高影响）**：后台 `onMessage` 监听器由「返回 Promise」改为 callback 风格（`return true` + `sendResponse`）。部分 Chromium 内核（国产浏览器/旧版）不支持监听器返回 Promise，导致所有 RPC 拿不到响应、页面报 `Cannot read properties of undefined (reading 'success')`。
+- **消息层兜底**：`core/messaging.ts` 的 `send()` 对 undefined 响应重试一次；上下文失效（`runtime.id` 为空）时提示「扩展已更新，请刷新页面」；其余情况给出带消息类型的可读错误。
+- **非答题页误弹面板**：新增 `core/question-guard.ts` 的 `looksLikeQuestion()`，自动识别必须满足「≥2 选项 + 题干 4~600 字 + 字母选项/题目关键词/短选项」三者之一，视频页讲义段落不再触发；手动 Alt+A 不受限制。
+- **offscreen 生命周期**：改为引用计数租约，OCR 与 Agent WebSocket 不再互相提前关闭 offscreen。
+- 统一三处重复的「是否有可用答题后端」判断为 `isAnsweringEnabled()`。
+
+#### 测试
+- 新增 `core/agent/{sse,errors,state}.test.ts`、`core/answer-service.test.ts`、`core/messaging.test.ts`、`core/question-guard.test.ts`、`core/video/{rate,overlay,auto-next,resume}.test.ts`，以及实连用例 `tests/agent-live.test.ts`、`tests/agent-pipeline.live.test.ts`（`AGENT_E2E=1` 时执行）。
+- 全量 **363 用例通过 / 10 跳过**；tsc、构建（chrome-mv3，10.5MB）均通过。
+
 ## [1.17.0] - 2026-09-12
 
 ### i18n 覆盖收尾：核心耦合文案 / bank 页 / 供应商名 / 平台名

@@ -1,9 +1,8 @@
 import { browser } from 'wxt/browser';
 import type { AnswerResult, ExtensionMessage, RpcResult } from '../core/types';
-import { getSettings, initializeSettings } from '../core/settings';
+import { getSettings, initializeSettings, isAnsweringEnabled } from '../core/settings';
 import { saveToBank, findInBank } from '../core/question-bank';
 import {
-  fetchAnswerWithStream,
   fetchAnswerWithRetry,
   fetchAnswerBatch,
   hasStrongModel,
@@ -11,7 +10,12 @@ import {
   type BatchItem,
   type BatchResult,
 } from '../core/providers';
-import { resolveWithTiering } from '../core/answer-tiering';
+import { askAnswer, isCloudConfigured, planBackends } from '../core/answer-service';
+import { isAgentConfigured } from '../core/agent/config';
+import { probeAgent } from '../core/agent';
+import { setWsHost } from '../core/agent/ws-host';
+import type { AgentEvent } from '../core/agent/protocol';
+import { getAgentRuntime } from '../core/agent/state';
 import { notify, broadcastToTabs } from '../core/messaging';
 import { AnswerCache, CACHE_STORAGE_KEY, type CacheEntry } from '../core/answer-cache';
 import { checkAnswerConsistency } from '../core/answer-check';
@@ -102,26 +106,21 @@ async function resolveAnswer(
     }
   }
 
-  // 3. LLM API（imageDataUrl 存在时走视觉链路；D2 分级：低置信升级强模型）
-  // 密钥校验下沉到 providers（解析/视觉/本地链路各自校验）；本地模型不受云端 API 开关限制
-  const apiAllowed =
-    settings.useThirdPartyAPI || settings.localParseEnabled || settings.localVisionEnabled;
-  if (!apiAllowed) throw new Error('未启用API解析，请在设置中开启');
+  // 3. LLM / 本地 Agent（统一门面负责后端选择、流式与降级）
+  if (!isAnsweringEnabled(settings)) throw new Error('未配置可用的答题后端：请在设置中填写 API 密钥，或启用本地模型 / 本地 Agent');
 
-  const result = await resolveWithTiering(
-    settings,
+  const result = await askAnswer(settings, {
+    question,
     options,
-    // 一级模型：E1 流式生成，增量定向推送到发起请求的标签页
-    () =>
-      fetchAnswerWithStream(settings, question, options, imageDataUrl, (partial) => {
-        if (senderTabId === undefined) return;
-        void browser.tabs
-          .sendMessage(senderTabId, { type: 'STREAM_DELTA', partial })
-          .catch(() => undefined); // 页面关闭等场景静默
-      }),
-    // 二级强模型：非流式单次（升级仅在低置信时触发）
-    () => fetchAnswerWithRetry(settings, question, options, imageDataUrl, undefined, 2),
-  );
+    imageDataUrl,
+    // E1 流式增量：定向推送到发起请求的标签页
+    onDelta: (partial) => {
+      if (senderTabId === undefined) return;
+      void browser.tabs
+        .sendMessage(senderTabId, { type: 'STREAM_DELTA', partial })
+        .catch(() => undefined); // 页面关闭等场景静默
+    },
+  });
 
   // 写缓存失败不影响主流程
   answerCache.set(question, result).catch((err) => {
@@ -200,14 +199,16 @@ async function handleGetAnswerBatch(
       missIdx.push(i);
     }
 
-    if (missIdx.length > 0) {
-      const apiAllowed =
-        settings.useThirdPartyAPI || settings.localParseEnabled || settings.localVisionEnabled;
-      if (!apiAllowed) throw new Error('未启用API解析，请在设置中开启');
+    if (missIdx.length > 0 && !isAnsweringEnabled(settings)) {
+      throw new Error('未配置可用的答题后端：请在设置中填写 API 密钥，或启用本地模型 / 本地 Agent');
     }
 
     // 2. 多题未命中 → 合并为单次批量请求
-    if (missIdx.length > 1) {
+    // 仅当首选后端是云端时才批量；本地 Agent 契约不含批量，直接走下方逐题兜底
+    const backends = planBackends(settings, isCloudConfigured(settings), isAgentConfigured(settings));
+    const batchCapable = backends[0] === 'cloud';
+
+    if (missIdx.length > 1 && batchCapable) {
       let batchResults: Array<BatchResult | null> | null = null;
       try {
         batchResults = await fetchAnswerBatch(settings, missIdx.map((i) => items[i]!));
@@ -290,6 +291,8 @@ async function postProcessBatchItem(
 const OFFSCREEN_URL = 'offscreen.html';
 const OFFSCREEN_IDLE_MS = 90_000;
 let offscreenIdleTimer: ReturnType<typeof setTimeout> | undefined;
+/** 租约计数：OCR 与 Agent WebSocket 各持一份，归零后才开始空闲计时 */
+let offscreenLeases = 0;
 
 interface OffscreenApi {
   createDocument(params: {
@@ -316,13 +319,27 @@ async function ensureOffscreenDocument(): Promise<void> {
     await api.createDocument({
       url: OFFSCREEN_URL,
       reasons: ['WORKERS'],
-      justification: 'Tesseract OCR 识别（避免占用学习页面主线程）',
+      justification: 'Tesseract OCR 与本地 Agent 长连接（避免占用学习页面主线程）',
     });
   } catch {
     // 已存在（单实例限制）→ 复用
   }
+}
 
-  // 空闲自动关闭，释放 offscreen 名额
+/** 申请 offscreen 租约（取消空闲关闭计时） */
+async function acquireOffscreen(): Promise<void> {
+  offscreenLeases++;
+  if (offscreenIdleTimer) {
+    clearTimeout(offscreenIdleTimer);
+    offscreenIdleTimer = undefined;
+  }
+  await ensureOffscreenDocument();
+}
+
+/** 释放租约：最后一个持有者释放后才允许空闲关闭 */
+function releaseOffscreen(): void {
+  offscreenLeases = Math.max(0, offscreenLeases - 1);
+  if (offscreenLeases > 0) return;
   if (offscreenIdleTimer) clearTimeout(offscreenIdleTimer);
   offscreenIdleTimer = setTimeout(() => {
     getOffscreenApi()
@@ -332,11 +349,58 @@ async function ensureOffscreenDocument(): Promise<void> {
   }, OFFSCREEN_IDLE_MS);
 }
 
+// ======================
+// 本地 Agent WebSocket：background ↔ offscreen 中转
+// ======================
+
+const wsEventListeners = new Set<(reqId: string, event: AgentEvent) => void>();
+const wsStatusListeners = new Set<(state: 'open' | 'closed' | 'error', detail?: string) => void>();
+
+setWsHost({
+  async connect(endpoint, token) {
+    if (!getOffscreenApi()) {
+      throw new Error('当前浏览器不支持 WebSocket 传输（需 Chrome MV3）');
+    }
+    await acquireOffscreen();
+    const response = (await browser.runtime.sendMessage({
+      type: 'AGENT_WS_CONNECT',
+      endpoint,
+      token,
+    })) as RpcResult<{ connected: true }> | null;
+    if (!response?.success) {
+      releaseOffscreen();
+      throw new Error(response?.error ?? 'WebSocket 连接失败');
+    }
+  },
+  async send(payload) {
+    const response = (await browser.runtime.sendMessage({
+      type: 'AGENT_WS_SEND',
+      payload,
+    })) as RpcResult<true> | null;
+    if (!response?.success) throw new Error(response?.error ?? 'WebSocket 发送失败');
+  },
+  async close() {
+    try {
+      await browser.runtime.sendMessage({ type: 'AGENT_WS_CLOSE' });
+    } finally {
+      releaseOffscreen();
+    }
+  },
+  onEvent(listener) {
+    wsEventListeners.add(listener);
+    return () => wsEventListeners.delete(listener);
+  },
+  onStatus(listener) {
+    wsStatusListeners.add(listener);
+    return () => wsStatusListeners.delete(listener);
+  },
+});
+
 async function handleOcrOffscreenRequest(
   message: Extract<ExtensionMessage, { type: 'OCR_OFFSCREEN_REQUEST' }>,
 ): Promise<RpcResult<{ text: string }>> {
   try {
-    await ensureOffscreenDocument();
+    await acquireOffscreen();
     // background 自身收不到自己发的消息；offscreen 监听并回传，content 忽略该类型
     const response = (await browser.runtime.sendMessage({
       type: 'OFFSCREEN_OCR',
@@ -348,7 +412,23 @@ async function handleOcrOffscreenRequest(
     return { success: false, error: response?.error ?? 'offscreen OCR 无响应' };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    releaseOffscreen();
   }
+}
+
+/** 本地 Agent 健康探测（options 页「测试连接」用）：强制探测一次，返回延迟 */
+async function handleAgentProbe(): Promise<RpcResult<{ ok: boolean; latencyMs: number; version?: string }>> {
+  const settings = await getSettings();
+  if (!isAgentConfigured(settings)) {
+    return { success: false, error: '本地 Agent 未启用或端点未配置' };
+  }
+  const started = Date.now();
+  const probe = await probeAgent(settings);
+  const latencyMs = Date.now() - started;
+  if (probe?.ok) return { success: true, result: { ok: true, latencyMs, version: probe.version } };
+  const state = await getAgentRuntime();
+  return { success: false, error: probe?.detail ?? state.lastError ?? '连接失败' };
 }
 
 async function handleSaveToBank(
@@ -390,6 +470,8 @@ async function broadcastStatus(enabled: boolean): Promise<void> {
 // ======================
 
 const CONTENT_SCRIPT_ID = 'platform-content-script';
+/** 视频保活补丁：MAIN world（Chrome 111+），与 isolated 内容脚本分开注册 */
+const GUARD_SCRIPT_ID = 'video-guard-script';
 
 /** 依据 enabledPlatforms 同步动态注册的内容脚本（幂等） */
 export async function syncContentScriptRegistration(): Promise<void> {
@@ -423,6 +505,31 @@ export async function syncContentScriptRegistration(): Promise<void> {
       ...(import.meta.env.FIREFOX ? {} : { persistAcrossSessions: true as const }),
     },
   ]);
+
+  // 视频保活补丁（MAIN world）：Firefox 无 world 支持，跳过（仅影响「切标签页不暂停」）
+  try {
+    await browser.scripting.unregisterContentScripts({ ids: [GUARD_SCRIPT_ID] });
+  } catch {
+    // 尚未注册过，忽略
+  }
+  if (!import.meta.env.FIREFOX) {
+    try {
+      await browser.scripting.registerContentScripts([
+        {
+          id: GUARD_SCRIPT_ID,
+          matches,
+          js: ['content-scripts/video-guard.js'],
+          runAt: 'document_start',
+          allFrames: true,
+          world: 'MAIN',
+          persistAcrossSessions: true,
+        } as unknown as Parameters<typeof browser.scripting.registerContentScripts>[0][number],
+      ]);
+    } catch (err) {
+      // 旧版 Chrome（<111）不支持 MAIN world：仅失去切标签页保活，不影响其他功能
+      console.warn('[background] 视频保活补丁注册失败:', err);
+    }
+  }
   console.log(`[background] 内容脚本已注册到 ${enabled.length} 个平台`);
 }
 
@@ -505,25 +612,57 @@ export default defineBackground(() => {
     });
   });
 
-  // 消息路由（webextension-polyfill：直接返回 Promise 作为响应）
-  browser.runtime.onMessage.addListener((raw: unknown, sender: { tab?: { id?: number } }) => {
-    const message = raw as ExtensionMessage | null | undefined;
-    switch (message?.type) {
-      case 'GET_ANSWER':
-        return handleGetAnswer(message, sender.tab?.id);
-      case 'GET_ANSWER_BATCH':
-        return handleGetAnswerBatch(message);
-      case 'OCR_OFFSCREEN_REQUEST':
-        return handleOcrOffscreenRequest(message);
-      case 'SAVE_TO_BANK':
-        return handleSaveToBank(message);
-      case 'GET_STATUS':
-        return getEnabledStatus();
-      case 'TOGGLE_EXTENSION':
-        return handleToggle(message.enabled);
-      default:
-        // 非本上下文处理的消息，交由其他监听器
+  // 消息路由
+  // 采用 callback 风格（return true + sendResponse）而非返回 Promise：
+  // 部分 Chromium 内核浏览器（旧版 Chrome / 国产浏览器）不支持 onMessage 返回 Promise，
+  // 那样会导致监听器"看起来没响应"，发送端拿到 undefined（历史 bug：reading 'success'）。
+  browser.runtime.onMessage.addListener(
+    (raw: unknown, sender: { tab?: { id?: number } }, sendResponse: (response?: unknown) => void) => {
+      /** 把异步结果转成回调响应，并保持消息通道开启 */
+      const respondWith = (task: Promise<unknown>): true => {
+        task
+          .then((value) => sendResponse(value))
+          .catch((err) => {
+            console.error('[background] 消息处理异常:', err, raw);
+            sendResponse({ success: false, error: err instanceof Error ? err.message : String(err) });
+          });
+        return true;
+      };
+
+      try {
+        const message = raw as ExtensionMessage | null | undefined;
+        switch (message?.type) {
+          case 'GET_ANSWER':
+            return respondWith(handleGetAnswer(message, sender.tab?.id));
+          case 'GET_ANSWER_BATCH':
+            return respondWith(handleGetAnswerBatch(message));
+          case 'OCR_OFFSCREEN_REQUEST':
+            return respondWith(handleOcrOffscreenRequest(message));
+          case 'SAVE_TO_BANK':
+            return respondWith(handleSaveToBank(message));
+          case 'GET_STATUS':
+            return respondWith(getEnabledStatus());
+          case 'TOGGLE_EXTENSION':
+            return respondWith(handleToggle(message.enabled));
+          case 'AGENT_PROBE':
+            return respondWith(handleAgentProbe());
+          case 'AGENT_WS_EVENT':
+            for (const listener of wsEventListeners) listener(message.reqId, message.event);
+            return undefined;
+          case 'AGENT_WS_STATUS':
+            for (const listener of wsStatusListeners) listener(message.state, message.detail);
+            return undefined;
+          default:
+            // 非本上下文处理的消息，交由其他监听器；打印类型便于排查「类型不匹配 → 无响应」
+            if (message?.type) console.debug('[background] 未处理的消息类型:', message.type);
+            return undefined;
+        }
+      } catch (err) {
+        // 兜底：任何同步异常都转成结构化响应，避免消息端口被直接关闭（上层收到 undefined）
+        console.error('[background] 消息处理异常:', err, raw);
+        sendResponse({ success: false, error: err instanceof Error ? err.message : String(err) });
         return undefined;
-    }
-  });
+      }
+    },
+  );
 });

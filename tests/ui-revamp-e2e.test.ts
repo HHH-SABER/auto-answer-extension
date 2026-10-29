@@ -129,13 +129,15 @@ beforeEach(() => {
 });
 
 describe('UI 改版端到端：页面结构冒烟', () => {
-  it('5 张分区卡片与关键控件齐备，吸底保存栏存在', () => {
+  it('7 张分区卡片与关键控件齐备，吸底保存栏存在', () => {
     const cards = document.querySelectorAll('.card');
-    expect(cards).toHaveLength(5);
+    expect(cards).toHaveLength(7);
     const headings = [...document.querySelectorAll('.card h2')].map((h) => h.textContent ?? '');
     expect(headings.some((t) => t.includes('解析设置'))).toBe(true);
     expect(headings.some((t) => t.includes('视觉模型 API'))).toBe(true);
     expect(headings.some((t) => t.includes('本地模型接入'))).toBe(true);
+    expect(headings.some((t) => t.includes('本地 Agent'))).toBe(true);
+    expect(headings.some((t) => t.includes('视频控制'))).toBe(true);
     expect(headings.some((t) => t.includes('平台注入管理'))).toBe(true);
     expect(headings.some((t) => t.includes('题库与数据'))).toBe(true);
 

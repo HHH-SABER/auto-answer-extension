@@ -12,6 +12,9 @@ import { xuetangxAdapter } from './xuetangx';
 import { zhihuishuAdapter } from './zhihuishu';
 import { icourse163Adapter } from './icourse163';
 import { chaoxingAdapter } from './chaoxing';
+import { imoocAdapter } from './imooc';
+import { study163Adapter } from './study163';
+import { bilibiliAdapter } from './bilibili';
 
 export type { PlatformAdapter } from './types';
 
@@ -22,6 +25,9 @@ const ADAPTER_LIST: PlatformAdapter[] = [
   zhihuishuAdapter,
   icourse163Adapter,
   chaoxingAdapter,
+  imoocAdapter,
+  study163Adapter,
+  bilibiliAdapter,
 ];
 
 /** 按平台 ID 取适配器（找不到返回 null） */

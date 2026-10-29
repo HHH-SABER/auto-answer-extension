@@ -41,6 +41,21 @@ export const PLATFORMS: PlatformDef[] = [
     label: '超星学习通',
     matches: ['*://*.chaoxing.com/*'],
   },
+  {
+    id: 'imooc',
+    label: '慕课网',
+    matches: ['*://*.imooc.com/*'],
+  },
+  {
+    id: 'study163',
+    label: '网易云课堂',
+    matches: ['*://*.study.163.com/*'],
+  },
+  {
+    id: 'bilibili',
+    label: '哔哩哔哩',
+    matches: ['*://*.bilibili.com/*'],
+  },
 ];
 
 /** 启用平台列表的 storage key（storage.sync） */

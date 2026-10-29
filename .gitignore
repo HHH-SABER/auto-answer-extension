@@ -18,3 +18,6 @@ Thumbs.db
 
 # 个人交接文件（跨 Agent，不入公共仓库）
 HANDOFF.md
+
+# 本地 Agent 桥接收件箱（可能含题目截图，不入库）
+tools/.inbox/

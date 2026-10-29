@@ -5,6 +5,7 @@ import {
   stripOptionPrefix,
   normalizeForCompare,
   normalizeQuestionKey,
+  stripQuestionNoise,
 } from './text';
 
 describe('cleanText', () => {
@@ -92,5 +93,30 @@ describe('normalizeQuestionKey', () => {
 
   it('全角数字与半角数字归一为同一 key', () => {
     expect(normalizeQuestionKey('１．题目一')).toBe(normalizeQuestionKey('1. 题目一'));
+  });
+});
+
+describe('stripQuestionNoise（题干噪音清理）', () => {
+  it('剔除雨课堂答题卡导航（展开1/20 + 题号序列）', () => {
+    const raw = '展开1/20 题 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 2.单选题 （1分）"党.始终拥有坚实基础"是中国共产党优秀特质。';
+    expect(stripQuestionNoise(raw)).toBe('单选题 （1分）"党.始终拥有坚实基础"是中国共产党优秀特质。');
+  });
+
+  it('保留题目中正常的数字与分数', () => {
+    const raw = '某班级有 45 名学生，其中 3 人请假，出勤率是多少？';
+    expect(stripQuestionNoise(raw)).toBe(raw);
+  });
+
+  it('少于 4 个连续题号时不误删', () => {
+    const raw = '题 1 2 3 分别是哪三个选项？';
+    expect(stripQuestionNoise(raw)).toBe(raw);
+  });
+
+  it('去掉答题卡/收起等按钮文字', () => {
+    expect(stripQuestionNoise('收起 答题卡 10/20 下列说法正确的是')).toBe('下列说法正确的是');
+  });
+
+  it('空输入返回空串', () => {
+    expect(stripQuestionNoise('')).toBe('');
   });
 });

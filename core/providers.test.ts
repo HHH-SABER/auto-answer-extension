@@ -33,6 +33,20 @@ const baseSettings: Settings = {
   enableLocalDB: true,
   isEnabled: true,
   maxRetries: 0, // SDK 内置重试关闭，避免测试等待退避
+  agentEnabled: false,
+  agentMode: 'fallback',
+  agentTransport: 'http-sse',
+  agentEndpoint: '',
+  agentToken: '',
+  agentTimeoutMs: 60_000,
+  agentHealthCheckSec: 60,
+  videoControlEnabled: true,
+  videoDefaultRate: 1,
+  videoRateStep: 0.25,
+  videoAutoNext: true,
+  videoKeepPlaying: true,
+  videoResumeAcrossPages: true,
+  videoShowOverlay: true,
 };
 
 const OK_JSON = '{"answer":"A","explanation":"HTML 是超文本标记语言"}';

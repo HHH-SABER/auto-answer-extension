@@ -1,3 +1,5 @@
+import type { AgentEvent } from './agent/protocol';
+
 /** 答案结果（跨上下文传输的序列化结构） */
 export interface AnswerResult {
   answer: string;
@@ -47,6 +49,29 @@ export interface Settings {
   enableLocalDB: boolean;
   isEnabled: boolean;
   maxRetries: number;
+  // ---- 本地 Agent 接入（云端不可用/未配置时自动切换） ----
+  agentEnabled: boolean;
+  /** off=不启用；fallback=云端优先失败降级；preferred=Agent 优先；only=仅本地 */
+  agentMode: 'off' | 'fallback' | 'preferred' | 'only';
+  agentTransport: 'http-sse' | 'ws';
+  agentEndpoint: string;
+  /** Agent 访问令牌（保存在 storage.local，与 apiKey 同策略） */
+  agentToken: string;
+  agentTimeoutMs: number;
+  /** 健康探测间隔（秒） */
+  agentHealthCheckSec: number;
+  // ---- 视频控制（倍速 / 自动连播 / 后台保活） ----
+  videoControlEnabled: boolean;
+  videoDefaultRate: number;
+  videoRateStep: number;
+  /** 播完自动点击下一节 */
+  videoAutoNext: boolean;
+  /** 切标签页不暂停（MAIN world 补丁） */
+  videoKeepPlaying: boolean;
+  /** 整页跳转后按进度续播 */
+  videoResumeAcrossPages: boolean;
+  /** 页面内浮动控制条 */
+  videoShowOverlay: boolean;
 }
 
 /**
@@ -72,6 +97,15 @@ export type ExtensionMessage =
     }
   | { type: 'GET_STATUS' }
   | { type: 'TOGGLE_EXTENSION'; enabled: boolean }
+  // ---- RPC（options → background：本地 Agent 健康探测） ----
+  | { type: 'AGENT_PROBE' }
+  // ---- RPC（background → offscreen：本地 Agent WebSocket 长连接） ----
+  | { type: 'AGENT_WS_CONNECT'; endpoint: string; token?: string }
+  | { type: 'AGENT_WS_SEND'; payload: unknown }
+  | { type: 'AGENT_WS_CLOSE'; reqId?: string }
+  // ---- 通知（offscreen → background） ----
+  | { type: 'AGENT_WS_EVENT'; reqId: string; event: AgentEvent }
+  | { type: 'AGENT_WS_STATUS'; state: 'open' | 'closed' | 'error'; detail?: string }
   // ---- RPC（content → background → offscreen，D3 OCR 兜底链路） ----
   | { type: 'OCR_OFFSCREEN_REQUEST'; imageDataUrl: string }
   | { type: 'OFFSCREEN_OCR'; imageDataUrl: string }
@@ -106,4 +140,8 @@ export interface RpcResponseMap {
   SAVE_TO_BANK: RpcResult<true>;
   GET_STATUS: { enabled: boolean };
   TOGGLE_EXTENSION: RpcResult<true>;
+  AGENT_PROBE: RpcResult<{ ok: boolean; latencyMs: number; version?: string }>;
+  AGENT_WS_CONNECT: RpcResult<{ connected: true }>;
+  AGENT_WS_SEND: RpcResult<true>;
+  AGENT_WS_CLOSE: RpcResult<true>;
 }
