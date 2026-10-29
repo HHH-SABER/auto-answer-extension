@@ -12,6 +12,7 @@
 - **ESLint**：`eslint.config.js` 为 `tools/**/*.mjs` 增加 Node/Web 全局声明（Buffer / process / console / setTimeout / fetch / URL 等），消除 32 条 `no-undef` 误报。
 - **未使用变量清理**：`entrypoints/video-guard.content.ts`（删除冗余 `proto` 声明）、`core/video/auto-next.ts`（未用参数改 `_media`）、`core/font-cipher.ts`（规则列表改 IIFE 常量）、`tests/version-consistency.test.ts`（manifest 版本读取抽函数）。
 - **依赖补齐**：安装 v1.20.0 引入的 `opentype.js` / `@types/opentype.js`——本地 node_modules 缺失曾导致 Rolldown `failed to resolve import "opentype.js"` 构建失败。
+- **测试环境语言固定**：新增 `vitest.config.ts` + `tests/setup-locale.ts`，测试默认语言固定为中文（`setLocaleOverride('zh')`）。此前 core 文案接入 i18n 后依赖 `navigator.language`：本地 Node（系统中文）解析为 zh，CI Linux（en-US）解析为 en，导致中文断言在 CI 漂移失败。
 - 全量 **401 通过 / 6 跳过**；tsc / eslint / 双目标构建 0 错误。
 
 ## [1.20.1] - 2026-10-29
