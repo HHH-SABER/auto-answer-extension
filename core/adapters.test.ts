@@ -79,7 +79,7 @@ describe('mergeSelectors（适配器优先 + 去重）', () => {
     expect(merged).toEqual(['.a', '.b', '.c']);
   });
 
-  it('适配器为空（zhihuishu 占位）时退化为去重后的通用列表（顺带消除通用列表历史内部重复）', () => {
+  it('适配器为空列表时退化为去重后的通用列表（顺带消除通用列表历史内部重复）', () => {
     const merged = mergeSelectors([], GENERIC_QUESTION_SELECTORS);
     expect(merged).toEqual([...new Set(GENERIC_QUESTION_SELECTORS)]);
     expect(merged.length).toBeLessThan(GENERIC_QUESTION_SELECTORS.length); // '.question-content' 历史重复被清理

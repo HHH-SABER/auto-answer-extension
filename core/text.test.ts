@@ -116,6 +116,11 @@ describe('stripQuestionNoise（题干噪音清理）', () => {
     expect(stripQuestionNoise('收起 答题卡 10/20 下列说法正确的是')).toBe('下列说法正确的是');
   });
 
+  it('去掉题干前的题型标签与题尾分值（社区脚本 tidyQuestion 同款处理）', () => {
+    expect(stripQuestionNoise('【单选题】下列说法正确的是（5.0 分）')).toBe('下列说法正确的是');
+    expect(stripQuestionNoise('(多选题) 下列属于错误的是（2分）')).toBe('下列属于错误的是');
+  });
+
   it('空输入返回空串', () => {
     expect(stripQuestionNoise('')).toBe('');
   });

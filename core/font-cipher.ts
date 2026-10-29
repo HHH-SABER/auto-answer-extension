@@ -67,6 +67,29 @@ export function collectFontFaceFamilies(doc: Document, limit = 400): string[] {
   return collectFontFaces(doc, limit).map((f) => f.family);
 }
 
+/** 平台用于标记加密文本的类名（自身 / 祖先 / 后代任一命中即算） */
+const ENCRYPTED_MARKER_SELECTORS = [
+  '.font-cxsecret',
+  '.xuetangx-com-encrypted-font',
+  '.xuetangx-com-font-decrypting',
+  '.xuetangx-com-font-decrypt-failed',
+];
+
+/**
+ * 元素是否带平台加密标记类名。
+ * 覆盖三种位置：元素自身、最近的祖先（题干容器被标记）、内部密文节点（选项被标记）。
+ */
+export function hasEncryptedMarkerClass(el: Element): boolean {
+  const selector = ENCRYPTED_MARKER_SELECTORS.join(',');
+  try {
+    if (el.matches(selector)) return true;
+    if (el.closest(selector)) return true;
+    return el.querySelector(selector) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 元素是否使用了加密字体。
  * @param faces 预先收集的 @font-face 信息（批量检测时复用，避免重复扫描样式表）
@@ -74,6 +97,10 @@ export function collectFontFaceFamilies(doc: Document, limit = 400): string[] {
 export function hasEncryptedFont(el: Element | null, faces?: FontFaceInfo[] | string[]): boolean {
   if (!el) return false;
   try {
+    // 社区脚本（学习通助手 / OCS 雨课堂）实测的加密标记类名：
+    // 直接把密文节点标记出来，比按字体家族名推断更可靠
+    if (hasEncryptedMarkerClass(el)) return true;
+
     const computed = el.ownerDocument.defaultView?.getComputedStyle(el).fontFamily ?? '';
     if (!computed) return false;
     if (isEncryptedFontFamily(computed)) return true;

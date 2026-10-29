@@ -20,6 +20,26 @@ describe('isEncryptedFontFamily', () => {
 });
 
 describe('hasEncryptedFont', () => {
+  it('平台加密标记类名直接命中（社区脚本实测结构）', () => {
+    const own = document.createElement('div');
+    own.className = 'font-cxsecret';
+    document.body.appendChild(own);
+    expect(hasEncryptedFont(own)).toBe(true);
+
+    // 密文节点在题干容器内部（选项被标记）
+    const container = document.createElement('div');
+    container.innerHTML = '<span class="xuetangx-com-encrypted-font">乱码</span>';
+    document.body.appendChild(container);
+    expect(hasEncryptedFont(container)).toBe(true);
+
+    // 容器自身被标记，检测其内部普通子节点
+    const child = document.createElement('span');
+    container.className = 'xuetangx-com-encrypted-font';
+    container.textContent = '';
+    container.appendChild(child);
+    expect(hasEncryptedFont(child)).toBe(true);
+  });
+
   it('计算样式命中加密字体名即为真', () => {
     const el = document.createElement('div');
     el.style.fontFamily = 'xuetangx-com-encrypted-font';

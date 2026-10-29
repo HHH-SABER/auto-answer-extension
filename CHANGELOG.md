@@ -5,6 +5,33 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.20.5] - 2026-10-29
+
+### 参考社区脚本：各学习平台真实 DOM 结构与提示词约束
+
+调研对象：ScriptCat / userscript.zone 上各平台高下载量脚本（OCS 网课助手、雨课堂刷课助手、Autovisor 智慧树、中国大学MOOC 自动完成助手、ChatGPT 学习通助手、学习通学习助手），提取其页面结构常量并落地到适配器。
+
+#### 平台适配器（选择器来自社区脚本实测结构）
+- **雨课堂**：新增新版 `.container-problem` 结构（`.item-body` / `.problem-body` / `.problem-content` 题干，`.option-item` / `.answer-item` 选项）；保留 yt- 家族。新增 `extractQuestionText` 剔除选项。
+- **智慧树**：从空占位补齐为可用适配器——考试 `.examPaper_subject`（`.subject_describe` / `.smallStem_describe` 题干，`.subject_node .nodeLab` 选项）、H5 `.questionBox` / `.ques-detail` / `.questionLi`，以及 Element UI / radio-view / checkbox-view 选项。
+- **中国大学MOOC**：补真实结构 `.u-questionItem`（`.qaDescription .j-richTxt` 题干，`.j-choicebox ul.choices > li` 选项）与 `.ant-radio-wrapper` / `.ant-checkbox-wrapper`。
+- **超星**：补 `.questionLi h3`、`.splitS-left .mark_name`、`.questionLi .fontLabel`、`.newZy_TItle`、`#sigleQuestionDiv` 等真实题干节点；选项补 `.answerBg .answer_p`、`.stem_answer .answer_p`、`[class*="before-after"]`。
+- 新增 `core/adapters/stem.ts`：统一的「按选项选择器从容器文本中剔除选项」实现，四个适配器复用。
+
+#### 提示词约束（借鉴社区脚本的作答约束技巧）
+- `core/prompt.ts` 新增 `buildAnswerConstraint`：明确告知模型**本题选项数量与字母上界**（如「共 4 个选项，answer 必须是 A 到 D」），判断题固定输出「对/错」，无选项题要求填写答案内容——显著降低小模型（如本地 qwen3.5-9b）越界作答。
+- 视觉提示词增加「OCR 字母识别错误时按图片顺序映射 A/B/C/D」。
+- 批量提示词逐题携带各自的范围约束。
+
+#### 加密字体检测
+- `core/font-cipher.ts` 新增平台加密标记类名检测（`.font-cxsecret`、`.xuetangx-com-encrypted-font`、`.xuetangx-com-font-decrypting` 等），覆盖元素自身/祖先/后代三种位置——比按字体家族名推断更可靠。
+
+#### 题干清洗
+- `stripQuestionNoise` 增加题型标签（`【单选题】`/`(多选题)`）与题尾分值（`（5.0 分）`）清理。
+
+- 测试：新增 `core/prompt.test.ts`（9 用例）、`core/adapters/platform-structures.test.ts`（4 用例），补充 font-cipher / text / chaoxing 用例；全量 409→**423**。
+- 全量 423 通过 / 6 跳过；tsc / eslint / 双目标构建 0 错误。
+
 ## [1.20.4] - 2026-10-29
 
 ### 夸克等国产 Chromium 内核兼容性修复

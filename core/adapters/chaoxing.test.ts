@@ -53,14 +53,19 @@ describe('chaoxingAdapter（选择器内容契约）', () => {
     expect(q).toContain('.TiMu .Zy_TItle .clearfix');
     expect(q).toContain('.questionLi .subject');
     expect(q).toContain('.questionLi');
+    // 社区脚本实测的作业/考试题干节点
+    expect(q).toContain('.questionLi h3');
+    expect(q).toContain('.splitS-left .mark_name');
     expect(q.indexOf('.questionLi')).toBeLessThan(q.indexOf('.TiMu'));
     expect(q[q.length - 1]).toBe('.TiMu');
   });
 
-  it('选项选择器：覆盖 Zy_ulTop、answerList 与新版 mark_letter，无跨平台前缀污染', () => {
+  it('选项选择器：覆盖经典结构与作业/考试真实结构，无跨平台前缀污染', () => {
     const o = chaoxingAdapter.optionSelectors;
-    expect(o[0]).toBe('.Zy_ulTop li');
+    expect(o[0]).toBe('.answerBg .answer_p');
+    expect(o).toContain('.Zy_ulTop li');
     expect(o).toContain('.TiMu ul.answerList li');
+    expect(o).toContain('[class*="before-after"]');
     expect(o).toContain('ul.mark_letter li');
     expect(o.some((s) => s.includes('yt-'))).toBe(false);
   });
@@ -94,8 +99,9 @@ describe('chaoxingAdapter（jsdom 模拟超星 DOM 命中验证）', () => {
     // 题干专属优先于兜底容器：query 主选择器不等于 .TiMu
     expect(chaoxingAdapter.questionSelectors[0]).not.toBe('.TiMu');
 
-    // 选项主选择器命中全部选项
-    expect(document.querySelectorAll(chaoxingAdapter.optionSelectors[0]!)).toHaveLength(4);
+    // 选项主选择器命中全部选项（经典结构使用 .Zy_ulTop li）
+    expect(document.querySelectorAll('.Zy_ulTop li')).toHaveLength(4);
+    expect(chaoxingAdapter.optionSelectors).toContain('.Zy_ulTop li');
   });
 
   it('新版考试结构（.questionLi）：题干与选项选择器均可命中', () => {
@@ -124,11 +130,15 @@ describe('chaoxingAdapter（jsdom 模拟超星 DOM 命中验证）', () => {
     // .TiMu .Zy_TItle / .Zy_ulTop li 均不命中
     expect(document.querySelector('.TiMu .Zy_TItle')).toBeNull();
     expect(document.querySelectorAll('.Zy_ulTop li')).toHaveLength(0);
-    // 通配选择器仅用于超星专属容器（questionLi/TiMu），不引入跨平台前缀；选项全为精确类名
+    // 通配选择器仅用于超星专属容器/选项（questionLi/TiMu/before-after），不引入跨平台前缀
     const wildcardQuestions = chaoxingAdapter.questionSelectors.filter((s) => s.includes('[class*='));
     expect(wildcardQuestions.length).toBeGreaterThan(0);
     expect(wildcardQuestions.every((s) => /questionLi|TiMu/.test(s))).toBe(true);
-    expect(chaoxingAdapter.optionSelectors.some((s) => s.includes('[class*='))).toBe(false);
+    expect(
+      chaoxingAdapter.optionSelectors
+        .filter((s) => s.includes('[class*='))
+        .every((s) => /before-after/.test(s)),
+    ).toBe(true);
   });
 });
 
