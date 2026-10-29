@@ -16,21 +16,25 @@ function latestChangelogVersion(text: string): string | null {
   return match?.[1] ?? null;
 }
 
+/** 读取已构建 manifest 的版本；尚未构建时返回 null（跳过断言） */
+function builtManifestVersion(): string | null {
+  try {
+    const manifest = JSON.parse(readFileSync(resolve(root, '.output/chrome-mv3/manifest.json'), 'utf8')) as {
+      version?: string;
+    };
+    return manifest.version ?? null;
+  } catch {
+    return null;
+  }
+}
+
 describe('版本一致性', () => {
   it('CHANGELOG 顶部版本 = package.json 版本', () => {
     expect(latestChangelogVersion(changelog)).toBe(pkg.version);
   });
 
   it('构建产物 manifest 版本 = package.json 版本（未构建时跳过）', () => {
-    let manifestVersion: string | null = null;
-    try {
-      const manifest = JSON.parse(readFileSync(resolve(root, '.output/chrome-mv3/manifest.json'), 'utf8')) as {
-        version?: string;
-      };
-      manifestVersion = manifest.version ?? null;
-    } catch {
-      manifestVersion = null; // 尚未构建
-    }
+    const manifestVersion = builtManifestVersion();
     if (manifestVersion === null) return;
     expect(manifestVersion).toBe(pkg.version);
   });

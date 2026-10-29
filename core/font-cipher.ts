@@ -39,12 +39,13 @@ export function collectFontFaces(doc: Document, limit = 400): FontFaceInfo[] {
   const faces = new Map<string, FontFaceInfo>();
   let scanned = 0;
   for (const sheet of Array.from(doc.styleSheets ?? [])) {
-    let rules: CSSRuleList | null = null;
-    try {
-      rules = (sheet as CSSStyleSheet).cssRules ?? null;
-    } catch {
-      continue; // 跨域样式表不可读
-    }
+    const rules: CSSRuleList | null = (() => {
+      try {
+        return (sheet as CSSStyleSheet).cssRules ?? null;
+      } catch {
+        return null; // 跨域样式表不可读
+      }
+    })();
     if (!rules) continue;
     for (const rule of Array.from(rules)) {
       scanned++;

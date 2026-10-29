@@ -58,10 +58,6 @@ function installKeepPlayingGuard(): void {
   });
 
   // ---------- 1. 可见性伪造 ----------
-  const proto = Document.prototype as Document & {
-    visibilityState: DocumentVisibilityState;
-    hidden: boolean;
-  };
   const originalVisibility = Object.getOwnPropertyDescriptor(Document.prototype, 'visibilityState');
   const originalHidden = Object.getOwnPropertyDescriptor(Document.prototype, 'hidden');
   const originalHasFocus = Document.prototype.hasFocus;

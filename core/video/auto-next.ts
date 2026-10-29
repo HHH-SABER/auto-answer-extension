@@ -113,7 +113,7 @@ export function installAutoNext(options: AutoNextOptions): AutoNextHandle {
   let lastNotFoundAt = 0;
   let lastTimeUpdateCheck = 0;
 
-  const tryTrigger = (media: HTMLMediaElement | null): boolean => {
+  const tryTrigger = (_media: HTMLMediaElement | null): boolean => {
     if (disposed) return false;
     const now = Date.now();
     if (now - lastTriggerAt < TRIGGER_COOLDOWN_MS) return false;

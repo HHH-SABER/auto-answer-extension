@@ -5,6 +5,15 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.20.2] - 2026-10-29
+
+### CI 修复：ESLint 全绿 + 依赖补齐（v1.20.1 CI 失败的收尾）
+
+- **ESLint**：`eslint.config.js` 为 `tools/**/*.mjs` 增加 Node/Web 全局声明（Buffer / process / console / setTimeout / fetch / URL 等），消除 32 条 `no-undef` 误报。
+- **未使用变量清理**：`entrypoints/video-guard.content.ts`（删除冗余 `proto` 声明）、`core/video/auto-next.ts`（未用参数改 `_media`）、`core/font-cipher.ts`（规则列表改 IIFE 常量）、`tests/version-consistency.test.ts`（manifest 版本读取抽函数）。
+- **依赖补齐**：安装 v1.20.0 引入的 `opentype.js` / `@types/opentype.js`——本地 node_modules 缺失曾导致 Rolldown `failed to resolve import "opentype.js"` 构建失败。
+- 全量 **401 通过 / 6 跳过**；tsc / eslint / 双目标构建 0 错误。
+
 ## [1.20.1] - 2026-10-29
 
 ### 加密字体页面：OCR 必定执行 + 还原诊断日志
